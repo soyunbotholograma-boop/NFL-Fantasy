@@ -9,6 +9,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <link rel="stylesheet" href="css/survivor.css">
 <link rel="stylesheet" href="css/portal.css">
+<link rel="stylesheet" href="css/wrapped.css">
 <link href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@100..125,300..900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 </head>
@@ -50,6 +51,17 @@
 
     <!-- RESUMEN -->
     <div class="tab-content active" id="tab-resumen">
+      <section class="dash-card wr-panel" id="wrPanel" hidden>
+        <div class="wr-share">
+          <span class="wr-lbl"><b>Compartir</b> · fotos 4:5 para WhatsApp</span>
+          <button class="btn small" data-wr="me">Mi resumen (2 fotos)</button>
+          <button class="btn ghost small" data-wr="league">Toda la liga (2 fotos)</button>
+          <span class="sep"></span>
+          <button class="btn ghost small" id="wrToggle">Ver fotos</button>
+          <span class="wr-msg" id="wrMsg" role="status"></span>
+        </div>
+        <div class="wr-stage" id="wrStage" hidden></div>
+      </section>
       <div class="panel dash" id="dash"></div>
     </div>
 
@@ -151,6 +163,19 @@ let pubChannel = null;
 const wrapEl = document.querySelector('.wrap');
 document.querySelectorAll('[data-signout]').forEach(b=> b.addEventListener('click', signOut));
 
+/* Logo del equipo de fantasy de cada persona: assets "player:<nombre en minusculas>".
+   Respaldo: los logos que guarda fantasy_standings.html en este mismo navegador. */
+function playerLogosFrom(assets){
+  const out = {};
+  try{
+    const local = JSON.parse(localStorage.getItem('fantasy-poster-logos') || 'null');
+    Object.entries((local && local.playerLogos) || {}).forEach(([k, v])=>{ if(v) out[normName(k)] = v; });
+  }catch(e){}
+  Object.entries(assets || {}).forEach(([k, v])=>{ if(k.startsWith('player:') && v) out[normName(k.slice(7))] = v; });
+  return out;
+}
+function playerLogo(name){ return (state && state.playerLogos && state.playerLogos[normName(name)]) || null; }
+
 /* ---------------- CARGA ---------------- */
 async function loadPortal(){
   const uid = currentUser.id;
@@ -173,6 +198,7 @@ async function loadPortal(){
     tieMargin: snap ? snap.pickem.tieMargin : (settings.tieMargin || DEFAULT_TIE_MARGIN),
     teamLogos: assets.teamLogos, leagueLogo: assets.leagueLogo,
     tableWatermark: assets.tableWatermark, survivorRibbon: assets.survivorRibbon,
+    playerLogos: playerLogosFrom(assets),
     // Jugadores publicados; si aun no hay publicacion, la lista actual sin picks
     players: sv ? sv.players : players.map(p=>({ id: p.id, name: p.name, startingLives: p.startingLives, rowColor: p.rowColor, picks: {} }))
   };
@@ -670,6 +696,7 @@ function renderDashboard(){
     </section>`;
   html += '</div></div>';
   el.innerHTML = html;
+  renderWrappedPanel();
 }
 /* Un solo tooltip para las graficas del resumen */
 (function(){
@@ -684,6 +711,325 @@ function renderDashboard(){
     tip.style.top = (e.clientY + 16) + 'px';
   });
 })();
+
+/* ---------------- RESUMEN PARA COMPARTIR (fotos estilo poster) ----------------
+   Dos fotos mias (temporada / como vas) y dos de la liga (todos / premios), con los
+   mismos numeros del Resumen: puntos vs promedio, MVP y salado de cada semana, posicion
+   y las ultimas 3 semanas. MVP = mas puntos de la semana; salado = menos (con empates). */
+const WR = { up: '#7f8cff', low: '#3b4196', gold: '#f2d24b', bad: '#ef4a63', grid: 'rgba(180,190,255,0.16)', ax: 'rgba(233,233,237,0.55)', avg: '#f4f5fb', ink: '#0a0d24' };
+const sumOf = a=> a.reduce((x, y)=> x + y, 0);
+
+function wrappedData(){
+  const pk = pub && pub.snapshot.pickem;
+  if(!pk) return null;
+  const players = pickemPlayers();
+  const weeks = WEEKS.filter(w=> pk.weekly[w.key]);
+  if(!weeks.length || !players.length) return null;
+  const W = weeks.length, N = players.length;
+  const tables = weeks.map(w=> standingsAt(w.key));
+  const ptsOf = (p, w)=> pk.weekly[w.key][p.id] || 0;
+  const lavg = weeks.map(w=> sumOf(players.map(p=> ptsOf(p, w))) / N);
+  const lmax = weeks.map(w=> Math.max(...players.map(p=> ptsOf(p, w))));
+  const lmin = weeks.map(w=> Math.min(...players.map(p=> ptsOf(p, w))));
+  const leagueAvg = sumOf(lavg) / W;
+  const mine = myPickemPlayer();
+
+  const people = players.map(p=>{
+    const pts = weeks.map(w=> ptsOf(p, w));
+    const rows = tables.map(t=> t.rows.find(r=> r.player.id === p.id));
+    const posr = rows.map(r=> r.pos), last = rows[W - 1];
+    const total = last.total, pos = last.pos, avg = total / W;
+    const recent = pts.slice(-3), last3 = sumOf(recent) / recent.length;
+    const sd = Math.sqrt(sumOf(pts.map(v=> (v - avg) ** 2)) / W);
+    const mvp = weeks.map((w, i)=> pts[i] === lmax[i] ? i : -1).filter(i=> i >= 0);
+    const sal = weeks.map((w, i)=> pts[i] === lmin[i] ? i : -1).filter(i=> i >= 0);
+    const before = posr.slice(0, -1);
+    const worstBefore = before.length ? Math.max(...before) : pos, bestBefore = before.length ? Math.min(...before) : pos;
+    const best = Math.max(...pts);
+    const a = { p, name: p.name, isMe: !!(mine && mine.id === p.id), pts, posr, pos, total, avg, last3, sd, mvp, sal,
+      elo: Math.round(last.elo), above: pts.filter((v, i)=> v > lavg[i]).length, best, bestWk: pts.lastIndexOf(best),
+      peak: Math.min(...posr), low: Math.max(...posr), pos3: posr[Math.max(0, W - 4)],
+      climb: worstBefore - pos, drop: pos - bestBefore, worstBefore, bestBefore };
+    a.move3 = a.pos3 - pos;
+    a.persona = pos === 1 ? ['El que manda', 'líder de la liga']
+      : a.climb >= 8 ? ['El remontador', `de ${worstBefore}º a ${pos}º`]
+      : a.drop >= 8 ? ['El que se desinfló', `fue ${bestBefore}º, hoy ${pos}º`]
+      : mvp.length >= 3 ? ['Imán de MVPs', `${mvp.length} semanas como el mejor`]
+      : sal.length >= 3 ? ['El salado oficial', `${sal.length} semanas como el peor`]
+      : sd >= 2.3 ? ['Montaña rusa', `de ${Math.min(...pts)} a ${best} pts por semana`]
+      : sd <= 1.7 ? ['Reloj suizo', `casi siempre entre ${Math.round(avg - sd)} y ${Math.round(avg + sd)} pts`]
+      : last3 - avg >= 1.2 ? ['Viene encendido', `${fmt1(last3)} pts en las últimas 3`]
+      : ['En la pelea', `promedio de ${fmt1(avg)} pts`];
+    // Survivor: el mismo jugador (por id o por nombre); el mio con mis picks en vivo
+    const svp = a.isMe && me ? me : state.players.find(x=> x.id === p.id || normName(x.name) === normName(p.name));
+    if(svp){
+      const tl = playerTimeline(svp);
+      a.sv = { lives: tl.lives, start: svp.startingLives ?? state.startingLivesDefault,
+        picks: WEEKS.filter(w=> svp.picks[w.key]).map(w=> ({ team: svp.picks[w.key], st: weekStatus(svp, w.key, tl) })) };
+    }
+    return a;
+  }).sort((x, y)=> x.pos - y.pos);
+  return { weeks, W, N, lavg, lmax, lmin, leagueAvg, top: Math.max(2, Math.ceil(Math.max(...lmax) / 2) * 2), people,
+    me: people.find(a=> a.isMe) || null, through: weeks[W - 1] };
+}
+
+/* ---- piezas ---- */
+const wrWk = (d, i)=> d.weeks[i].key.replace('WK', '');
+const wrWeekName = d=> 'Semana ' + wrWk(d, d.W - 1);
+function wrBarClass(d, a, i){ return a.mvp.includes(i) ? 'mvp' : a.sal.includes(i) ? 'sal' : a.pts[i] > d.lavg[i] ? 'up' : ''; }
+const WR_FILL = { mvp: WR.gold, sal: WR.bad, up: WR.up, '': WR.low };
+function wrBars(d, a, H){
+  const Wd = 420, pl = 20, pr = 2, pt = 16, pb = 17, top = d.top;
+  const y = v=> pt + (H - pt - pb) * (1 - v / top), slot = (Wd - pl - pr) / d.W, bw = Math.min(22, slot * .62);
+  const font = `font-family="Oswald, sans-serif"`;
+  let g = [0, top / 2, top].map(t=> `<line x1="${pl}" x2="${Wd - pr}" y1="${y(t)}" y2="${y(t)}" stroke="${WR.grid}"/><text x="${pl - 5}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="${WR.ax}" ${font}>${t}</text>`).join('');
+  a.pts.forEach((v, i)=>{
+    const cx = pl + slot * (i + .5), c = wrBarClass(d, a, i);
+    g += `<rect x="${cx - bw / 2}" y="${y(v)}" width="${bw}" height="${Math.max(0, y(0) - y(v))}" rx="2" fill="${WR_FILL[c]}"/>`;
+    if(c === 'mvp' || c === 'sal') g += `<text x="${cx}" y="${y(v) - 4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${c === 'mvp' ? WR.gold : '#ff8b9c'}" ${font}>${c === 'mvp' ? 'MVP' : 'SAL'}</text>`;
+    g += `<text x="${cx}" y="${H - 3}" text-anchor="middle" font-size="11" fill="${WR.ax}" ${font}>${wrWk(d, i)}</text>`;
+  });
+  g += `<polyline points="${d.lavg.map((v, i)=> `${pl + slot * (i + .5)},${y(v)}`).join(' ')}" fill="none" stroke="${WR.avg}" stroke-width="1.6" stroke-dasharray="4 3" opacity=".85"/>`;
+  return `<svg class="wr-chart" viewBox="0 0 ${Wd} ${H}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
+}
+function wrPosLine(d, a, H){
+  const Wd = 420, pl = 26, pr = 26, pt = 9, pb = 17, N = d.N;
+  const y = r=> pt + (H - pt - pb) * (r - 1) / Math.max(1, N - 1), slot = (Wd - pl - pr) / d.W, x = i=> pl + slot * (i + .5);
+  const font = `font-family="Oswald, sans-serif"`;
+  let g = [...new Set([1, Math.ceil(N / 2), N])].map(t=> `<line x1="${pl}" x2="${Wd - pr}" y1="${y(t)}" y2="${y(t)}" stroke="${WR.grid}"/><text x="${pl - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="${WR.ax}" ${font}>${t}º</text>`).join('');
+  g += `<polyline points="${a.posr.map((r, i)=> `${x(i)},${y(r)}`).join(' ')}" fill="none" stroke="${WR.gold}" stroke-width="2.2" stroke-linejoin="round"/>`;
+  a.posr.forEach((r, i)=>{ g += `<circle cx="${x(i)}" cy="${y(r)}" r="3.6" fill="${WR.gold}" stroke="${WR.ink}" stroke-width="1.5"/><text x="${x(i)}" y="${H - 3}" text-anchor="middle" font-size="11" fill="${WR.ax}" ${font}>${wrWk(d, i)}</text>`; });
+  g += `<text x="${x(d.W - 1) + 8}" y="${y(a.pos) + 4}" font-size="13" font-weight="600" fill="#f4f5fb" ${font}>${a.pos}º</text>`;
+  return `<svg class="wr-chart" viewBox="0 0 ${Wd} ${H}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
+}
+function wrSpark(d, a){
+  const Wd = 120, H = 34, slot = Wd / d.W, bw = slot * .64, y = v=> H * (1 - v / d.top);
+  let g = a.pts.map((v, i)=> `<rect x="${slot * (i + .5) - bw / 2}" y="${y(v)}" width="${bw}" height="${H - y(v)}" fill="${WR_FILL[wrBarClass(d, a, i)]}"/>`).join('');
+  g += `<polyline points="${d.lavg.map((v, i)=> `${slot * (i + .5)},${y(v)}`).join(' ')}" fill="none" stroke="${WR.avg}" stroke-width="1.2" stroke-dasharray="2 2" opacity=".8" vector-effect="non-scaling-stroke"/>`;
+  return `<svg class="wr-chart" style="height:40px" viewBox="0 0 ${Wd} ${H}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
+}
+function wrStrip(d, a, labels){
+  return `<div class="wr-strip" style="grid-template-columns:repeat(${d.W},1fr)">${a.pts.map((v, i)=> `<div class="${wrBarClass(d, a, i)}">${labels ? wrWk(d, i) : ''}</div>`).join('')}</div>`;
+}
+function wrPips(sv){ return `<span class="wr-pips">${Array.from({ length: sv.start }, (_, i)=> `<i class="${i < sv.lives ? '' : 'off'}"></i>`).join('')}</span>`; }
+const wrWeeksTxt = (d, list, none)=> list.length ? 'Sem ' + list.map(i=> wrWk(d, i)).join(', ') : none;
+
+function wrShell(d, cls, inner){
+  const crest = state.leagueLogo ? `<div class="wr-crest"><img src="${escapeHtml(state.leagueLogo)}" alt=""></div>` : '';
+  const tw = state.tableWatermark;
+  const wm = tw && tw.image ? `<img class="wr-wm" src="${escapeHtml(tw.image)}" style="opacity:${Number(tw.opacity) || 0.12}" alt="">` : '';
+  return `<div class="wr-poster ${cls}">
+    <div class="wr-band">${crest}
+      <div class="wr-band-wrap"><div class="wr-band-title">
+        <div class="wr-wordmark"><span>FANTASY</span><span>FOOTBALL</span></div>
+        <div class="wr-league">Ramirez y Amigos</div>
+        <div class="wr-ribbon"><span>${escapeHtml(wrWeekName(d).toUpperCase())}</span></div>
+      </div></div>
+    </div>
+    <div class="wr-card">${wm}${inner}</div>
+  </div>`;
+}
+const wrFoot = pg=> `<div class="wr-foot"><span>Pick'em general · Temporada 2026</span><span>${pg}</span></div>`;
+function wrVs(d, a){
+  const row = (lbl, mine, liga, max, txt, sub)=> `<div class="wr-vs-row"><span>${lbl}</span><div class="wr-vs-bars"><i style="width:${Math.min(100, mine / max * 100)}%"></i><i class="l" style="width:${Math.min(100, liga / max * 100)}%"></i></div><b>${txt}<small>${sub}</small></b></div>`;
+  const record = Math.max(...d.lmax);
+  return `<div class="wr-vs">
+    ${row('Promedio / sem', a.avg, d.leagueAvg, Math.max(a.avg, d.leagueAvg) * 1.15, fmt1(a.avg), 'liga ' + fmt1(d.leagueAvg))}
+    ${row('Sobre el promedio', a.above, d.W / 2, d.W, a.above + ' de ' + d.W, 'semanas')}
+    ${row('Mejor semana', a.best, record, record, a.best + ' pts', 'récord liga ' + record)}
+  </div>`;
+}
+function wrAwards(d, a){
+  return `<div class="wr-awards">
+    <div class="wr-aw mvp"><div class="k">MVP de la semana</div><div class="v">${a.mvp.length}×</div><div class="d">${wrWeeksTxt(d, a.mvp, 'todavía ninguna')}</div></div>
+    <div class="wr-aw sal"><div class="k">Salado de la semana</div><div class="v">${a.sal.length}×</div><div class="d">${wrWeeksTxt(d, a.sal, '¡ninguna!')}</div></div>
+  </div>`;
+}
+function wrRecent(d, a){
+  const dl = a.last3 - a.avg, cls = dl >= .5 ? 'up-c' : dl <= -.5 ? 'down-c' : '';
+  const mv = a.move3, mcls = mv > 0 ? 'up-c' : mv < 0 ? 'down-c' : '';
+  const lp = a.pts[d.W - 1], ld = lp - d.lavg[d.W - 1];
+  return `<div class="wr-recent">
+    <div><span>Últimas ${Math.min(3, d.W)}</span><b class="${cls}">${fmt1(a.last3)}</b><small>${dl >= .5 ? '▲ al alza' : dl <= -.5 ? '▼ a la baja' : 'estable'} vs ${fmt1(a.avg)}</small></div>
+    <div><span>Posición</span><b class="${mcls}">${a.pos3}º → ${a.pos}º</b><small>${mv > 0 ? '▲ subiste ' + mv : mv < 0 ? '▼ bajaste ' + (-mv) : 'sin cambio'}</small></div>
+    <div><span>${escapeHtml(wrWeekName(d).toLowerCase())}</span><b class="${ld > 0 ? 'up-c' : ld < 0 ? 'down-c' : ''}">${lp} pts</b><small>${ld > 0 ? '+' : ''}${fmt1(ld)} vs promedio</small></div>
+  </div>`;
+}
+function wrSurvivor(a){
+  if(!a.sv) return `<div class="wr-sv"><span class="txt">Survivor · <b>no juega</b></span></div>`;
+  return `<div class="wr-sv"><span class="txt">Survivor · <b>${a.sv.lives ? a.sv.lives + (a.sv.lives === 1 ? ' vida' : ' vidas') : 'Eliminado'}</b></span>${wrPips(a.sv)}
+    <span class="picks">${a.sv.picks.map(x=> `<span class="${x.st}">${escapeHtml(x.team)}</span>`).join('')}</span></div>`;
+}
+/* Logo del equipo de la persona; sin logo, sus iniciales */
+function wrLogo(a, cls){
+  const logo = playerLogo(a.name);
+  const ini = a.name.split(/\s+/).map(w=> w[0]).join('').slice(0, 2).toUpperCase();
+  return `<div class="wr-logo ${cls || ''}${logo ? '' : ' empty'}">${logo ? `<img src="${escapeHtml(logo)}" alt="">` : escapeHtml(ini)}</div>`;
+}
+function wrHead(a){
+  return `<div class="wr-who">${wrLogo(a)}<div class="wr-who-txt"><div class="wr-name${a.name.length > 12 ? ' sm' : ''}">${escapeHtml(a.name)}</div>
+    <div class="wr-persona">${escapeHtml(a.persona[0])}<small>${escapeHtml(a.persona[1])}</small></div></div></div>`;
+}
+
+/* ---- las 4 fotos ---- */
+function wrMine1(d, a){
+  return wrShell(d, 'post', `
+    <div class="wr-kicker"><span>Mi resumen</span><b>1 / 2 · Tu temporada</b></div>
+    ${wrHead(a)}
+    <div class="wr-big"><div class="rank">${a.pos}<sup>º</sup></div><div class="meta">de ${d.N} en la general<br><b>${a.total} pts</b> · Elo ${a.elo}<br>Mejor ${a.peak}º · peor ${a.low}º</div></div>
+    <div class="wr-blk"><h3><span>Semana a semana</span><small>- - promedio de la liga</small></h3>${wrBars(d, a, 132)}
+      <div class="wr-legend"><span><i style="background:${WR.up}"></i>arriba del promedio</span><span><i style="background:${WR.low}"></i>abajo</span><span><i style="background:${WR.gold}"></i>MVP</span><span><i style="background:${WR.bad}"></i>salado</span></div></div>
+    <div class="wr-blk"><h3><span>Tú vs la liga</span><small>amarillo = tú · gris = liga</small></h3>${wrVs(d, a)}</div>
+    ${wrFoot('1 / 2')}`);
+}
+function wrMine2(d, a){
+  return wrShell(d, 'post', `
+    <div class="wr-kicker"><span>Mi resumen</span><b>2 / 2 · Cómo vas</b></div>
+    <div class="wr-who">${wrLogo(a, 'sm')}<div class="wr-who-txt"><div class="wr-name sm">${escapeHtml(a.name)}</div></div></div>
+    <div class="wr-blk"><h3><span>Tus semanas</span><small>MVP · salado · arriba del promedio</small></h3>${wrStrip(d, a, true)}</div>
+    ${wrAwards(d, a)}
+    <div class="wr-blk"><h3><span>Tu posición</span><small>semana a semana</small></h3>${wrPosLine(d, a, 92)}</div>
+    <div class="wr-blk"><h3><span>Lo reciente</span></h3>${wrRecent(d, a)}</div>
+    <div class="wr-blk">${wrSurvivor(a)}</div>
+    ${wrFoot('2 / 2')}`);
+}
+function wrTile(d, a){
+  const dl = a.last3 - a.avg;
+  const tr = `<span class="tr ${dl >= .5 ? 'up-c' : dl <= -.5 ? 'down-c' : ''}">${dl >= .5 ? '▲' : dl <= -.5 ? '▼' : '='} ${fmt1(a.last3)}</span>`;
+  const mv = a.move3 > 0 ? `<span class="mv up-c">▲${a.move3}</span>` : a.move3 < 0 ? `<span class="mv down-c">▼${-a.move3}</span>` : `<span class="mv">=</span>`;
+  return `<div class="wr-tile${a.pos <= 3 ? ' top3' : ''}${a.isMe ? ' me' : ''}">
+    <div class="h"><span class="pos">${a.pos}</span><span class="nm">${escapeHtml(a.name)}</span>${mv}</div>
+    <div class="st"><span><b>${a.total}</b> pts</span><span>prom <b>${fmt1(a.avg)}</b></span><span><b>${a.above}</b>/${d.W} arriba</span></div>
+    ${wrSpark(d, a)}
+    ${wrStrip(d, a, false)}
+    <div class="bd">${a.mvp.length ? `<span class="m">MVP×${a.mvp.length}</span>` : ''}${a.sal.length ? `<span class="s">SAL×${a.sal.length}</span>` : ''}${a.sv ? wrPips(a.sv) : ''}${tr}</div>
+  </div>`;
+}
+function wrLeague1(d){
+  const cols = d.N > 24 ? 5 : 4;
+  return wrShell(d, 'league', `
+    <div class="wr-kicker"><span>Resumen de la liga</span><b>1 / 2</b></div>
+    <div class="wr-ptitle"><h2>La liga<br><em>en una foto</em></h2><p>Pick'em general hasta la ${escapeHtml(wrWeekName(d).toLowerCase())}<br>Promedio de la liga: <b>${fmt1(d.leagueAvg)} pts por semana</b></p></div>
+    <div class="wr-tiles" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${d.people.map(a=> wrTile(d, a)).join('')}</div>
+    <div class="wr-plegend"><span><i style="background:${WR.gold}"></i>MVP</span><span><i style="background:${WR.bad}"></i>Salado</span><span><i style="background:${WR.up}"></i>Arriba del promedio</span><span><i style="background:${WR.low}"></i>Abajo</span><span>▲▼ junto al nombre: lugares en 3 semanas · abajo: promedio de las últimas 3 · ● vidas survivor</span></div>
+    ${wrFoot('1 / 2')}`);
+}
+function wrLeague2(d){
+  const P = d.people, by = (fn)=> P.slice().sort(fn)[0];
+  const leader = P[0], second = P[1];
+  const mvpK = by((x, y)=> y.mvp.length - x.mvp.length || x.pos - y.pos);
+  const salK = by((x, y)=> y.sal.length - x.sal.length || y.pos - x.pos);
+  const riser = by((x, y)=> y.climb - x.climb || x.pos - y.pos);
+  const faller = by((x, y)=> y.drop - x.drop || y.pos - x.pos);
+  const hot = by((x, y)=> y.last3 - x.last3 || x.pos - y.pos);
+  const steady = by((x, y)=> x.sd - y.sd || x.pos - y.pos);
+  const wild = by((x, y)=> y.sd - x.sd || x.pos - y.pos);
+  const record = Math.max(...P.map(a=> a.best)), recs = P.filter(a=> a.best === record);
+  const pz = (cls, k, who, val, dd)=> `<div class="wr-prize ${cls}"><div class="k">${k}</div><div class="who${who.length > 14 ? ' sm' : ''}">${escapeHtml(who)}</div><div class="val">${val}</div><div class="d">${dd}</div></div>`;
+  const lead = !second ? 'solo en la cima' : second.total === leader.total ? `empatado en puntos con ${escapeHtml(second.name)}` : `${leader.total - second.total} pts sobre ${escapeHtml(second.name)}`;
+  const recWho = recs.length > 3 ? recs.slice(0, 3).map(a=> a.name).join(' · ') + ` +${recs.length - 3}` : recs.map(a=> a.name).join(' · ');
+  const nm = l=> escapeHtml(l.length > 3 ? l.slice(0, 2).join(', ') + ` +${l.length - 2}` : l.join(', '));
+  const cols = d.W > 12 ? 9 : 6;
+  return wrShell(d, 'league', `
+    <div class="wr-kicker"><span>Resumen de la liga</span><b>2 / 2</b></div>
+    <div class="wr-ptitle"><h2>Premios<br><em>de la temporada</em></h2><p>Hasta la ${escapeHtml(wrWeekName(d).toLowerCase())}<br><b>${d.N} jugadores</b></p></div>
+    <div class="wr-prizes">
+      ${pz('hl', 'Líder', leader.name, leader.total + ' pts', lead)}
+      ${pz('', 'Imán de MVPs', mvpK.name, mvpK.mvp.length + ' MVPs', wrWeeksTxt(d, mvpK.mvp, '—'))}
+      ${pz('bad', 'El más salado', salK.name, salK.sal.length + ' salados', wrWeeksTxt(d, salK.sal, '—'))}
+      ${pz('', 'Remontada', riser.name, riser.climb > 0 ? `${riser.worstBefore}º → ${riser.pos}º` : '—', riser.climb > 0 ? `subió ${riser.climb} lugares` : 'nadie ha remontado')}
+      ${pz('bad', 'Caída libre', faller.name, faller.drop > 0 ? `${faller.bestBefore}º → ${faller.pos}º` : '—', faller.drop > 0 ? `bajó ${faller.drop} lugares` : 'nadie ha caído')}
+      ${pz('', 'Semana récord', recWho, record + ' pts', recs.slice(0, 3).map(a=> escapeHtml(a.name.split(' ')[0]) + ' sem ' + wrWk(d, a.bestWk)).join(' · '))}
+      ${pz('hl', 'Viene encendido', hot.name, fmt1(hot.last3) + ' pts / sem', `promedio de las últimas ${Math.min(3, d.W)} semanas`)}
+      ${pz('', 'Reloj suizo', steady.name, '± ' + fmt1(steady.sd) + ' pts', 'el más constante')}
+      ${pz('', 'Montaña rusa', wild.name, '± ' + fmt1(wild.sd) + ' pts', `de ${Math.min(...wild.pts)} a ${wild.best} pts por semana`)}
+    </div>
+    <div class="wr-blk"><h3><span>MVP y salado de cada semana</span><small>▲ más puntos · ▼ menos puntos</small></h3>
+      <div class="wr-wk" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${d.weeks.map((w, i)=>{
+        const ms = P.filter(a=> a.mvp.includes(i)).map(a=> a.name), ss = P.filter(a=> a.sal.includes(i)).map(a=> a.name);
+        return `<div><div class="w">SEM ${wrWk(d, i)}</div><div class="m">▲ ${nm(ms)} <span class="n">${d.lmax[i]}</span></div><div class="s">▼ ${nm(ss)} <span class="n">${d.lmin[i]}</span></div></div>`;
+      }).join('')}</div>
+    </div>
+    ${wrFoot('2 / 2')}`);
+}
+
+/* ---- panel: ver y descargar ---- */
+let wrData = null;
+function renderWrappedPanel(){
+  wrData = wrappedData();
+  const panel = document.getElementById('wrPanel');
+  panel.hidden = !wrData;
+  if(!wrData) return;
+  panel.querySelector('[data-wr="me"]').hidden = !wrData.me;
+  const stage = document.getElementById('wrStage');
+  if(!stage.hidden) fillWrStage();
+}
+function fillWrStage(){
+  const d = wrData, items = [];
+  if(d.me) items.push([wrMine1(d, d.me), 'Mi resumen · 1 de 2'], [wrMine2(d, d.me), 'Mi resumen · 2 de 2']);
+  items.push([wrLeague1(d), 'Toda la liga · 1 de 2'], [wrLeague2(d), 'Toda la liga · 2 de 2']);
+  document.getElementById('wrStage').innerHTML = items.map(([h, c])=> `<div class="wr-item">${h}<div class="wr-cap">${c}</div></div>`).join('');
+}
+/* html2canvas no dibuja bien un <img> SVG (sale vacio): antes de exportar se pasa a PNG */
+async function rasterizeSvgImages(root){
+  const imgs = [...root.querySelectorAll('img')].filter(i=> /^data:image\/svg/i.test(i.getAttribute('src') || ''));
+  await Promise.all(imgs.map(img=> new Promise(resolve=>{
+    const w = Math.max(1, img.offsetWidth), h = Math.max(1, img.offsetHeight), k = 4;
+    const src = new Image();
+    src.onload = ()=>{
+      const c = document.createElement('canvas');
+      c.width = w * k; c.height = h * k;
+      const ctx = c.getContext('2d');
+      // object-fit: contain
+      const r = Math.min(c.width / (src.naturalWidth || c.width), c.height / (src.naturalHeight || c.height));
+      const dw = (src.naturalWidth || c.width) * r, dh = (src.naturalHeight || c.height) * r;
+      ctx.drawImage(src, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+      img.src = c.toDataURL('image/png');
+      img.onload = resolve; img.onerror = resolve;
+    };
+    src.onerror = resolve;
+    src.width = w * k; src.height = h * k;
+    src.src = img.getAttribute('src');
+  })));
+}
+async function exportWrapped(which){
+  const d = wrData;
+  if(!d) return;
+  const stage = document.getElementById('wrStage');
+  const wasHidden = stage.hidden;
+  stage.hidden = false;
+  fillWrStage();
+  const posters = [...stage.querySelectorAll('.wr-poster')];
+  const pick = which === 'me' ? posters.slice(0, 2) : posters.slice(d.me ? 2 : 0);
+  const base = which === 'me' ? 'resumen-' + safePlayerFileName(d.me.name) : 'resumen-liga';
+  const msg = document.getElementById('wrMsg');
+  msg.textContent = 'Generando fotos…';
+  try{
+    if(document.fonts && document.fonts.ready) await document.fonts.ready;
+    await Promise.all(pick.map(rasterizeSvgImages));
+    for(let i = 0; i < pick.length; i++){
+      const el = pick[i];
+      const canvas = await html2canvas(el, { backgroundColor: '#0a0d24', scale: 1080 / el.offsetWidth, useCORS: true, imageTimeout: 15000 });
+      const link = document.createElement('a');
+      link.download = `${base}-${d.through.key.toLowerCase()}-${i + 1}de${pick.length}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    }
+    msg.textContent = 'Listo: se descargaron ' + pick.length + ' fotos.';
+  }catch(err){
+    console.error(err);
+    msg.textContent = 'No se pudieron generar las fotos: ' + (err.message || err);
+  }finally{
+    if(wasHidden){ stage.hidden = true; stage.innerHTML = ''; }
+  }
+}
+document.querySelectorAll('[data-wr]').forEach(b=> b.addEventListener('click', ()=> exportWrapped(b.dataset.wr)));
+document.getElementById('wrToggle').addEventListener('click', e=>{
+  const stage = document.getElementById('wrStage');
+  stage.hidden = !stage.hidden;
+  e.currentTarget.textContent = stage.hidden ? 'Ver fotos' : 'Ocultar fotos';
+  if(stage.hidden) stage.innerHTML = ''; else fillWrStage();
+});
 
 /* ---------------- TABS ---------------- */
 const TAB_RENDERERS = { resumen: renderDashboard, survivor: renderSurvivor, pickem: renderPickem, posiciones: renderStandings, tabla: renderGeneralTable, carrera: renderRace };
