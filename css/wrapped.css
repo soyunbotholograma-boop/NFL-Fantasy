@@ -36,7 +36,7 @@
 .wr-band{ position:relative; overflow:hidden; }
 .wr-band::after{ content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(200deg, rgba(255,255,255,0.17) 0%, rgba(255,255,255,0) 44%); }
 .wr-crest{ position:absolute; top:calc(16px * var(--s)); left:0; right:calc(22px * var(--s)); display:flex; justify-content:center; z-index:2; }
-.wr-crest img{ width:calc(48px * var(--s)); height:calc(48px * var(--s)); object-fit:contain; display:block; }
+.wr-crest img{ max-width:calc(48px * var(--s)); max-height:calc(48px * var(--s)); width:auto; height:auto; display:block; }
 .wr-band-wrap{ position:absolute; left:0; right:calc(22px * var(--s)); top:calc(76px * var(--s)); bottom:calc(14px * var(--s)); z-index:2; display:flex; align-items:center; justify-content:center; }
 .wr-band-title{ flex:none; transform:rotate(-90deg); white-space:nowrap; display:flex; align-items:center; gap:calc(14px * var(--s)); }
 .wr-wordmark{ font-family:'Anton', sans-serif; font-style:italic; line-height:1; }
@@ -52,7 +52,7 @@
   background:linear-gradient(180deg, #151a3d 0%, #0a0d24 100%); box-shadow:-14px 0 34px rgba(4,6,20,0.3); }
 .wr-poster.league .wr-card{ padding:28px 28px 18px 32px; gap:12px; }
 .wr-card > *{ position:relative; z-index:1; }
-.wr-card > .wr-wm{ position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:66%; max-height:62%; object-fit:contain; opacity:0.10; z-index:0; }
+.wr-card > .wr-wm{ position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:auto; height:auto; max-width:66%; max-height:62%; opacity:0.10; z-index:0; }
 
 /* ---------- encabezados ---------- */
 .wr-kicker{ display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:600; letter-spacing:1.6px; text-transform:uppercase; color:var(--dim); }
@@ -61,7 +61,9 @@
 .wr-who-txt{ min-width:0; flex:1; }
 .wr-logo{ flex:none; width:76px; height:76px; border-radius:14px; background:rgba(255,255,255,0.06); border:1px solid rgba(180,190,255,0.22);
   display:flex; align-items:center; justify-content:center; overflow:hidden; padding:6px; }
-.wr-logo img{ width:100%; height:100%; object-fit:contain; display:block; }
+/* html2canvas ignora object-fit (estira la imagen al cuadro): la imagen se acomoda con su
+   propia proporcion usando max-width/max-height y el contenedor la centra */
+.wr-logo img{ max-width:100%; max-height:100%; width:auto; height:auto; display:block; }
 .wr-logo.empty{ background:linear-gradient(200deg, #2b3ef5 0%, #6b4bd6 100%); border:0; font-family:'Anton', sans-serif; font-size:30px; color:#fff; }
 .wr-logo.sm{ width:52px; height:52px; border-radius:10px; padding:4px; }
 .wr-logo.sm.empty{ font-size:21px; }

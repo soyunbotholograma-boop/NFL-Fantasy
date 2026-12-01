@@ -887,10 +887,10 @@ function wrMine1(d, a){
 function wrMine2(d, a){
   return wrShell(d, 'post', `
     <div class="wr-kicker"><span>Mi resumen</span><b>2 / 2 · Cómo vas</b></div>
-    <div class="wr-who">${wrLogo(a, 'sm')}<div class="wr-who-txt"><div class="wr-name sm">${escapeHtml(a.name)}</div></div></div>
+    ${wrHead(a)}
     <div class="wr-blk"><h3><span>Tus semanas</span><small>MVP · salado · arriba del promedio</small></h3>${wrStrip(d, a, true)}</div>
     ${wrAwards(d, a)}
-    <div class="wr-blk"><h3><span>Tu posición</span><small>semana a semana</small></h3>${wrPosLine(d, a, 92)}</div>
+    <div class="wr-blk"><h3><span>Tu posición</span><small>semana a semana</small></h3>${wrPosLine(d, a, 74)}</div>
     <div class="wr-blk"><h3><span>Lo reciente</span></h3>${wrRecent(d, a)}</div>
     <div class="wr-blk">${wrSurvivor(a)}</div>
     ${wrFoot('2 / 2')}`);
@@ -997,6 +997,8 @@ async function rasterizeSvgImages(root){
 /* Nombres de archivo faciles de compartir: "Alfredo - Semana 12 (1 de 2).png" */
 const wrFileName = (who, d, i, n)=> `${String(who).replace(/[\\/:*?"<>|]+/g, '').trim() || 'Jugador'} - ${wrWeekName(d)} (${i} de ${n}).png`;
 async function wrCapture(el){
+  // Las imagenes con tamaño automatico miden 0 hasta que cargan: se espera a todas antes de medir
+  await Promise.all([...el.querySelectorAll('img')].map(img=> img.decode ? img.decode().catch(()=>{}) : null));
   await rasterizeSvgImages(el);
   const canvas = await html2canvas(el, { backgroundColor: '#0a0d24', scale: 1080 / el.offsetWidth, useCORS: true, imageTimeout: 15000 });
   return new Promise(resolve=> canvas.toBlob(resolve, 'image/png'));
