@@ -106,7 +106,7 @@
 <style id="ra-ui">
   /* ====== Interfaz RA — mismo tema que la portada (index.html): carbón + lima ======
      Controles y animación con el mismo tema (el canvas se dibuja con los colores RA
-     definidos en el script, ver RA / raFont). */
+     definidos aparte; el canvas exportable usa el estilo de los posters, ver PT / ptFont). */
   body.ra-ui{
     --ra-ink:#0b0d0f; --ra-surface:#15181b; --ra-surface-2:#1d2125; --ra-surface-3:#272c31; --ra-field:#0f1214;
     --ra-line:rgba(255,255,255,0.07); --ra-line-2:rgba(255,255,255,0.13);
@@ -619,22 +619,13 @@ function niceMax(v){
   return { max: Math.ceil(v / step) * step || step, step };
 }
 
-/* Tema RA (igual que la página): carbón + lima, Saira. fontStretch da el ancho de Saira
-   en Chrome/Edge; donde no existe, se queda en ancho normal. */
-const RA = { ink:'#0b0d0f', surface:'#15181b', chalk:'#eef0f1', dim:'#9aa1a8', faint:'#646c74', lime:'#c8f31d', limeInk:'#101400' };
-function raFont(weight, size, stretch){
-  ctx.font = weight + ' ' + size + "px Saira, 'Oswald', sans-serif";
-  if('fontStretch' in ctx) ctx.fontStretch = stretch || 'normal';
-}
-let stripePattern = null;
-function stripes(){
-  if(stripePattern) return stripePattern;
-  const c = document.createElement('canvas'); c.width = c.height = 14;
-  const x = c.getContext('2d');
-  x.strokeStyle = 'rgba(255,255,255,0.025)'; x.lineWidth = 3;
-  x.beginPath(); x.moveTo(-2, 16); x.lineTo(16, -2); x.stroke();
-  x.beginPath(); x.moveTo(-2, 2); x.lineTo(2, -2); x.moveTo(12, 16); x.lineTo(16, 12); x.stroke();
-  return (stripePattern = ctx.createPattern(c, 'repeat'));
+/* El video / PNG de la carrera usa el estilo de los posters exportables (tabla del
+   survivor y posiciones): azul marino, Oswald, semana en dorado con Archivo Black.
+   La interfaz de la página se queda con el tema nuevo. */
+const PT = { chalk:'#f4f5fb', dim:'rgba(244,245,251,0.7)', faint:'rgba(244,245,251,0.28)', gold:'#f2d24b', goldInk:'#221c00', shade:'rgba(5,8,20,0.9)' };
+function ptFont(weight, size, italic){
+  ctx.font = (italic ? 'italic ' : '') + weight + ' ' + size + 'px Oswald, sans-serif';
+  if('fontStretch' in ctx) ctx.fontStretch = 'normal';
 }
 
 function slantedBar(x, y, w, h, colors, slantLeft){
@@ -660,35 +651,35 @@ function draw(u){
   ctx.textBaseline = 'middle';
 
   // Fondo
-  ctx.fillStyle = RA.ink; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = stripes(); ctx.fillRect(0, 0, W, H);
-  // Resplandor lima arriba y filo lima a la izquierda, como en la página
-  let g = ctx.createRadialGradient(W / 2, -H * 0.05, 0, W / 2, -H * 0.05, W * 0.75);
-  g.addColorStop(0, 'rgba(200,243,29,0.20)'); g.addColorStop(1, 'rgba(200,243,29,0)');
+  let g = ctx.createLinearGradient(0, 0, W * 0.4, H);
+  g.addColorStop(0, '#0d1236'); g.addColorStop(0.6, '#070a1c'); g.addColorStop(1, '#020309');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, RA.lime); g.addColorStop(0.6, 'rgba(200,243,29,0.25)'); g.addColorStop(1, 'rgba(200,243,29,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 8, H);
+  g = ctx.createRadialGradient(W * 0.9, 0, 0, W * 0.9, 0, W * 0.8);
+  g.addColorStop(0, 'rgba(139,108,245,0.28)'); g.addColorStop(1, 'rgba(139,108,245,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  g = ctx.createRadialGradient(0, H, 0, 0, H, W * 0.8);
+  g.addColorStop(0, 'rgba(43,62,245,0.22)'); g.addColorStop(1, 'rgba(43,62,245,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 
   // Encabezado: liga (derecha) + título/semana (izquierda)
   const league = (cfg.leagueName || '').toUpperCase();
-  raFont(900, L.vertical ? 40 : 44, 'expanded');
+  ptFont(700, L.vertical ? 44 : 48, true);
   const lw = Math.min(W * 0.62, ctx.measureText(league).width + 110);
-  slantedBar(W - lw, 22, lw, L.header - 44, [RA.lime, RA.lime], true);
-  ctx.fillStyle = RA.limeInk; ctx.textAlign = 'right';
+  slantedBar(W - lw, 22, lw, L.header - 44, ['#e0342a', '#8b6cf5'], true);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'right';
   ctx.fillText(league, W - 34, L.header / 2 + 1, lw - 90);
 
   const wkIdx = data ? Math.min(data.weeks.length - 1, Math.round(t)) : 0;
   ctx.textAlign = 'left';
-  raFont(600, L.vertical ? 22 : 24);
-  ctx.fillStyle = RA.dim;
+  ptFont(600, L.vertical ? 22 : 24);
+  ctx.fillStyle = 'rgba(244,245,251,0.62)';
   ctx.fillText(focusName ? 'LA CARRERA DE ' + focusName.toUpperCase() : (cfg.mode === 'rank' ? 'CARRERA DE POSICIONES' : 'CARRERA DE PUNTOS'), 34, L.header / 2 - 20, W * 0.5);
-  raFont(900, L.vertical ? 50 : 56, 'expanded');
-  ctx.fillStyle = RA.lime;
+  ctx.font = (L.vertical ? 46 : 52) + 'px "Archivo Black", Oswald, sans-serif';
+  ctx.fillStyle = PT.gold;
   ctx.fillText(data ? 'SEMANA ' + (data.weeks[wkIdx] || '').replace(/^WK\s*/, '') : '', 34, L.header / 2 + 20);
 
   if(!data){
-    raFont(500, 30); ctx.fillStyle = RA.dim; ctx.textAlign = 'center';
+    ptFont(500, 30); ctx.fillStyle = 'rgba(244,245,251,0.6)'; ctx.textAlign = 'center';
     ctx.fillText('Carga tu link CSV para empezar', W / 2, H / 2);
     return;
   }
@@ -711,7 +702,7 @@ function draw(u){
     : v => L.plotB - v * (L.plotB - L.plotT) / sMax.max;
 
   // Etiquetas de semanas (diagonales, como en la tabla)
-  raFont(800, L.weekFont, 'semi-expanded');
+  ptFont(700, L.weekFont);
   ctx.textAlign = 'left';
   data.weeks.forEach((wk, w) => {
     const x = xOfWeek(w);
@@ -719,10 +710,10 @@ function draw(u){
     ctx.save();
     ctx.translate(x - 6, L.plotT - 26);
     ctx.rotate(-Math.PI / 5);
-    ctx.fillStyle = w <= st.w ? (w === wkIdx ? RA.lime : RA.chalk) : 'rgba(238,240,241,0.25)';
+    ctx.fillStyle = w <= st.w ? (w === wkIdx ? PT.gold : PT.chalk) : PT.faint;
     ctx.fillText(wk, 0, 0);
     ctx.restore();
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.strokeStyle = 'rgba(150,165,255,0.10)';
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x, L.plotT - 10); ctx.lineTo(x, L.plotB); ctx.stroke();
   });
@@ -736,14 +727,14 @@ function draw(u){
   } else {
     for(let v=0; v<=sMax.max; v+=sMax.step) ticks.push(v);
   }
-  raFont(700, 24, 'semi-expanded');
+  ptFont(700, 24);
   ctx.textAlign = 'right';
   ticks.forEach(v => {
     const y = yOf(v);
-    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.strokeStyle = 'rgba(244,245,251,0.16)';
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(L.plotL - 10, y); ctx.lineTo(L.plotR + 6, y); ctx.stroke();
-    ctx.fillStyle = RA.dim;
+    ctx.fillStyle = PT.dim;
     ctx.fillText(String(v), L.plotL - 22, y);
   });
 
@@ -804,11 +795,11 @@ function draw(u){
     ctx.globalAlpha = dim ? 0.3 : 1;
     ctx.beginPath(); ctx.arc(x, y, highlighted.has(p.name) ? 15 : 12, 0, Math.PI * 2);
     ctx.fillStyle = p.color; ctx.fill();
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(11,13,15,0.9)'; ctx.stroke();
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(5,8,20,0.85)'; ctx.stroke();
 
     const val = cfg.mode === 'rank' ? p.ranks[wkRound] : Math.round(valAt(p, t));
     const txt = cfg.mode === 'rank' ? p.name + '  ' + val : p.ranks[wkRound] + 'º  ' + p.name + '  ' + val;
-    raFont(highlighted.has(p.name) ? 800 : 600, L.labelFont, highlighted.has(p.name) ? 'semi-expanded' : 'normal');
+    ptFont(highlighted.has(p.name) || p.name === focusName ? 700 : 600, L.labelFont);
     const lx = x + 24;
     if(Math.abs(ly - y) > 4){
       ctx.strokeStyle = p.color; ctx.lineWidth = 1.5;
@@ -817,15 +808,16 @@ function draw(u){
     if(p.name === focusName){
       // La persona del portal: etiqueta en bloque de su color, con "TÚ" al frente
       const tag = 'TÚ', tw = ctx.measureText(txt).width, tagW = ctx.measureText(tag).width + 16;
-      ctx.fillStyle = RA.lime;
+      ctx.fillStyle = PT.gold;
       ctx.fillRect(lx - 8, ly - gap / 2 - 2, tagW, gap + 4);
       ctx.fillStyle = p.color;
       ctx.fillRect(lx - 8 + tagW, ly - gap / 2 - 2, tw + 16, gap + 4);
-      ctx.fillStyle = RA.limeInk;
+      ctx.fillStyle = PT.goldInk;
       ctx.fillText(tag, lx, ly);
+      ctx.fillStyle = '#050814';
       ctx.fillText(txt, lx + tagW, ly);
     } else {
-      ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(11,13,15,0.92)';
+      ctx.lineWidth = 5; ctx.strokeStyle = PT.shade;
       ctx.strokeText(txt, lx, ly);
       ctx.fillStyle = p.color;
       ctx.fillText(txt, lx, ly);
@@ -835,7 +827,7 @@ function draw(u){
   });
 
   // Barra inferior
-  slantedBar(L.W * 0.28, H - 26, L.W * 0.72, 26, ['rgba(200,243,29,0.2)', RA.lime], true);
+  slantedBar(L.W * 0.28, H - 26, L.W * 0.72, 26, ['#2b3ef5', '#8b6cf5'], true);
 }
 
 /* ============================================================
@@ -1100,7 +1092,7 @@ function setupMeMode(){
   setSeg('formatSeg', 'format', cfg.format);
   applyFormat();
   document.body.classList.toggle('fmt-horizontal', cfg.format === 'horizontal');
-  try{ await Promise.all(['500', '600', '700', '800', '900'].map(w => document.fonts.load(w + ' 30px Saira'))); }catch(e){}
+  try{ await Promise.all([document.fonts.load('500 30px Oswald'), document.fonts.load('600 30px Oswald'), document.fonts.load('700 30px Oswald'), document.fonts.load('italic 700 40px Oswald'), document.fonts.load('40px "Archivo Black"')]); }catch(e){}
   requestAnimationFrame(frame);
   if(ME_MODE){
     /* El portal manda { rows: [['Jugadores','WK 1',...], [nombre, acumulado...]], pos: [[nombre, posicion]],
