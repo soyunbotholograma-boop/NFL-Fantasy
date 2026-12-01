@@ -243,6 +243,15 @@
       <p class="empty-note">Sube el PNG de cada equipo (idealmente fondo transparente, cuadrado, ~200×200px). Se guarda en la base de datos y lo ven todos los jugadores.</p>
 
       <hr style="border:none;border-top:1px solid var(--line);margin:18px 0;">
+      <span class="section-lbl">Logos de los jugadores <span style="text-transform:none;font-weight:400;color:var(--chalk-dim);">(salen en el resumen para compartir del portal)</span></span>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="btn small" id="btnImportPlayerLogos">Traer de la Tabla de Posiciones</button>
+        <span class="empty-note" id="playerLogosMsg" style="margin:0;"></span>
+      </div>
+      <div class="logos-grid" id="playerLogosGrid"></div>
+      <p class="empty-note">Toma los logos que ya subiste en la Tabla de Posiciones (fantasy) en este mismo navegador y los guarda en la base de datos para que todos los vean.</p>
+
+      <hr style="border:none;border-top:1px solid var(--line);margin:18px 0;">
       <span class="section-lbl">Fondo de la tabla <span style="text-transform:none;font-weight:400;color:var(--chalk-dim);">(marca de agua, opcional)</span></span>
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
         <div class="logo-tile" style="width:140px;">
@@ -368,6 +377,9 @@ async function loadAll(){
   }));
   const byId = Object.fromEntries(s.players.map(p=>[p.id, p]));
   survivorRows.forEach(r=>{ if(byId[r.player_id]) byId[r.player_id].picks[r.week] = r.team; });
+  // Logos de jugadores: assets "player:<nombre en minusculas>"
+  s.playerLogos = {};
+  Object.entries(assets || {}).forEach(([k, v])=>{ if(k.startsWith('player:') && v) s.playerLogos[k.slice(7)] = v; });
   applyGamesToState(s, games);
   state = s;
   synced = syncView();
@@ -391,6 +403,7 @@ function syncView(){
 function assetsView(){
   const out = {};
   Object.entries(state.teamLogos || {}).forEach(([abbr, v])=>{ if(v) out['team:'+abbr] = JSON.stringify(v); });
+  Object.entries(state.playerLogos || {}).forEach(([name, v])=>{ if(v) out['player:'+name] = JSON.stringify(v); });
   if(state.leagueLogo) out.leagueLogo = JSON.stringify(state.leagueLogo);
   if(state.survivorRibbon) out.survivorRibbon = JSON.stringify(state.survivorRibbon);
   out.tableWatermark = JSON.stringify(state.tableWatermark || { image: null, opacity: 0.12 });
@@ -440,8 +453,8 @@ async function pushAssets(){
   if(!changed.length && !removed.length) return;
   setSaveStatus('Guardando imágenes…');
   // En tandas: 32 escudos base64 juntos pueden pasar del limite de una sola peticion
-  for(let i=0; i<changed.length; i+=8){
-    await sbq(sb.from('assets').upsert(changed.slice(i, i+8).map(key=>({ key, value: JSON.parse(cur[key]) }))));
+  for(let i=0; i<changed.length; i+=4){
+    await sbq(sb.from('assets').upsert(changed.slice(i, i+4).map(key=>({ key, value: JSON.parse(cur[key]) }))));
   }
   if(removed.length) await sbq(sb.from('assets').delete().in('key', removed));
   syncedAssets = cur;
@@ -794,8 +807,51 @@ function renderAccounts(){
   });
 }
 
+/* ---------------- LOGOS DE JUGADORES ----------------
+   Se traen del cache de fantasy_standings.html ("fantasy-poster-logos" en este navegador,
+   llave = nombre en minusculas) y se guardan como assets "player:<nombre>". */
+function renderPlayerLogos(){
+  const grid = document.getElementById('playerLogosGrid');
+  const entries = Object.entries(state.playerLogos || {}).sort((a, b)=> a[0].localeCompare(b[0]));
+  grid.innerHTML = entries.length ? entries.map(([name, logo])=> `
+      <div class="logo-tile">
+        <div class="lt-abbr">${escapeHtml(name)}</div>
+        <div class="lt-preview"><img src="${escapeHtml(logo)}" alt=""></div>
+        <div class="lt-actions"><button class="btn danger small" data-remove-player-logo="${escapeHtml(name)}">Quitar</button></div>
+      </div>`).join('') : '<p class="empty-note">Todavía no hay logos de jugadores guardados.</p>';
+  grid.querySelectorAll('[data-remove-player-logo]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      delete state.playerLogos[btn.dataset.removePlayerLogo];
+      saveLogos();
+      renderPlayerLogos();
+    });
+  });
+}
+document.getElementById('btnImportPlayerLogos').addEventListener('click', async ()=>{
+  const msg = document.getElementById('playerLogosMsg');
+  let cache = null;
+  try{ cache = JSON.parse(localStorage.getItem('fantasy-poster-logos') || 'null'); }catch(e){}
+  const found = Object.entries((cache && cache.playerLogos) || {}).filter(([, v])=> v);
+  if(!found.length){
+    msg.textContent = 'No encontré logos: abre la Tabla de Posiciones en este navegador y súbelos ahí primero.';
+    return;
+  }
+  state.playerLogos = state.playerLogos || {};
+  let nuevos = 0;
+  found.forEach(([name, v])=>{
+    const key = name.trim().toLowerCase();
+    if(state.playerLogos[key] !== v) nuevos++;
+    state.playerLogos[key] = v;
+  });
+  renderPlayerLogos();
+  msg.textContent = `Guardando ${found.length} logos…`;
+  await saveLogos();
+  msg.textContent = nuevos ? `Listo: ${found.length} logos (${nuevos} nuevos o cambiados).` : `Ya estaban todos (${found.length}).`;
+});
+
 /* ---------------- RENDER: ESCUDOS (LOGOS) TAB ---------------- */
 function renderLogosTab(){
+  renderPlayerLogos();
   document.getElementById('toggleShowLogos').checked = !!state.showLogos;
   const grid = document.getElementById('logosGrid');
   grid.innerHTML = TEAMS.map(t=>{
