@@ -125,13 +125,16 @@
 
 /* survivor */
 .wr-sv{ display:flex; align-items:center; gap:10px; }
-.wr-sv .txt{ font-size:13px; color:var(--dim); letter-spacing:.5px; }
+.wr-svnick{ font-style:normal; color:var(--gold); }
+.wr-svnick.bad{ color:#ff8fa0; }
+.wr-sv .txt{ font-size:13px; color:var(--dim); letter-spacing:.5px; white-space:nowrap; flex:none; }
+.wr-sv .wr-pips{ flex:none; }
 .wr-sv .txt b{ color:var(--chalk); font-size:16px; font-weight:600; }
 .wr-pips{ display:flex; gap:5px; }
 .wr-pips i{ width:15px; height:15px; border-radius:50%; background:var(--win); border:2px solid var(--win); }
 .wr-pips i.off{ background:transparent; border-color:var(--bad); }
-.wr-sv .picks{ display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; margin-left:auto; }
-.wr-sv .picks span{ font-size:11px; font-weight:600; padding:2px 6px; border-radius:4px; background:rgba(233,233,237,0.10); }
+.wr-sv .picks{ flex:1; min-width:0; display:flex; gap:3px; flex-wrap:wrap; justify-content:flex-end; }
+.wr-sv .picks span{ font-size:10px; line-height:14px; font-weight:600; padding:1px 4px; border-radius:3px; background:rgba(233,233,237,0.10); }
 .wr-sv .picks span.won{ background:rgba(52,211,153,0.22); color:#bff5df; }
 .wr-sv .picks span.lost{ background:rgba(239,74,99,0.25); color:#ffc2cb; }
 
