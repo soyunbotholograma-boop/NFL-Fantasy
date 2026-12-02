@@ -721,86 +721,139 @@ function renderDashboard(){
 const WR = { up: '#7f8cff', low: '#3b4196', gold: '#f2d24b', bad: '#ef4a63', grid: 'rgba(180,190,255,0.16)', ax: 'rgba(233,233,237,0.55)', avg: '#f4f5fb', ink: '#0a0d24' };
 const sumOf = a=> a.reduce((x, y)=> x + y, 0);
 
-/* Apodos de la persona: season (foto 1) por su posicion en la tabla; now (foto 2) por sus
-   puntos, con su tendencia reciente. Tono: +1 bueno, -1 malo, 0 neutro; si la tendencia va
-   contra el tono del apodo se le antepone "pero". El Survivor tiene el suyo (wrSvNick). */
-function wrPersona(a, N, lavg){
-  const { posr, pos, pts, avg, last3, sd, mvp, sal } = a, W = posr.length;
+/* Apodos de la persona. Cada foto tiene el suyo: season (foto 1) por su posicion en la tabla,
+   now (foto 2) por sus puntos y su tendencia, y el Survivor el suyo (wrSvCands).
+   Cada funcion regresa TODOS los apodos que le aplican, del mas fuerte al mas debil; luego
+   wrDiversify reparte para que no se repitan tanto los mismos. Los hechos que solo tiene una
+   persona (lider, sotanero, eliminado) son el unico candidato y nunca se cambian.
+   Tono: +1 bueno, -1 malo, 0 neutro. */
+const wrT = (title, tone, detail)=> ({ title, tone, detail });
+function wrSeasonCands(a, N){
+  const { posr, pos } = a, W = posr.length;
   const share = f=> posr.filter(f).length / W;
-  // Racha: sus ultimas 3 semanas contra el promedio de la liga en esas mismas semanas
-  const r3 = lavg.slice(-3), hot = last3 - sumOf(r3) / r3.length;
   const recent = posr.slice(-3);
   // Las primeras 2 semanas casi todos empatan: para lideratos, subidas y caidas no cuentan
   const s = W >= 6 ? posr.slice(2) : posr, before = s.slice(0, -1);
   const leads = s.filter(x=> x === 1).length;
   const worst = before.length ? Math.max(...before) : pos, bestB = before.length ? Math.min(...before) : pos;
+  const sMin = Math.min(...s), sMax = Math.max(...s), range = sMax - sMin;
   const lo = Math.ceil(N * 0.3), hi = Math.floor(N * 0.7) + 1;
-  const range = Math.max(...s) - Math.min(...s);
-  const T = (title, tone, detail)=> ({ title, tone, detail });
-  const t = pos === 1 ? (W >= 4 && leads / W >= 0.6 ? T('El dueño de la cima', 1, `líder ${leads} de ${W} semanas`) : T('El que manda', 1, 'líder de la liga'))
-    : pos === N ? T('El sotanero', -1, `último de ${N}`)
-    : leads >= 2 ? T('El rey destronado', -1, `fue líder ${leads} semanas, hoy ${pos}º`)
-    : recent.filter(x=> x > N - 3).length >= 2 ? T('Peleando el sótano', -1, `en el fondo las últimas ${recent.length} semanas`)
-    : pos <= 3 ? T('El perseguidor', 1, a.leaderGap ? `${pos}º, a ${a.leaderGap} pts del líder` : `${pos}º, empatado con el líder`)
-    : worst - pos >= 8 ? T('El remontador', 1, `de ${worst}º a ${pos}º`)
-    : pos - bestB >= 8 ? T('El que se desinfló', -1, `fue ${bestB}º, hoy ${pos}º`)
-    : W >= 3 && share(x=> x <= 5) >= 0.7 ? T('El contendiente', 1, `en el top 5 casi toda la temporada`)
-    : pos <= 5 ? T('Colado al top 5', 1, Math.min(...s) < pos ? `${pos}º, su mejor fue ${Math.min(...s)}º` : `${pos}º, su mejor lugar del año`)
-    : W >= 4 && range <= 3 ? T('El inamovible', 0, `siempre entre ${Math.min(...s)}º y ${Math.max(...s)}º`)
-    : W >= 3 && share(x=> x >= lo && x <= hi) >= 0.7 ? T('El medianón', 0, `siempre a media tabla`)
-    : W >= 4 && range >= N * 0.6 ? T('El elevador', 0, `ha estado de ${Math.min(...s)}º a ${Math.max(...s)}º`)
-    : W >= 3 && share(x=> x > N / 2) >= 0.7 ? T('Vecino del sótano', -1, `casi siempre en la mitad de abajo`)
-    : T('En la pelea', 0, `${pos}º de ${N}`);
-
-  // Foto 2 ("Cómo vas"): apodo por sus puntos y, si se esta moviendo, hacia donde va
-  const n = mvp.length >= 3 ? T('Imán de MVPs', 1, `${mvp.length} semanas como el mejor`)
-    : sal.length >= 3 ? T('El salado oficial', -1, `${sal.length} semanas como el peor`)
-    : hot >= 0.9 ? T('Viene encendido', 1, `${fmt1(last3)} pts en las últimas 3, +${fmt1(hot)} vs la liga`)
-    : hot <= -0.9 ? T('En racha fría', -1, `${fmt1(last3)} pts en las últimas 3, ${fmt1(hot)} vs la liga`)
-    : W >= 4 && a.above / W >= 0.65 ? T('Siempre arriba', 1, `arriba del promedio ${a.above} de ${W} semanas`)
-    : W >= 4 && a.above / W <= 0.35 ? T('Siempre abajo', -1, `abajo del promedio ${W - a.above} de ${W} semanas`)
-    : sd >= 2.1 ? T('Montaña rusa', 0, `de ${Math.min(...pts)} a ${Math.max(...pts)} pts por semana`)
-    : sd <= 1.8 ? T('Reloj suizo', 0, `casi siempre entre ${Math.round(avg - sd)} y ${Math.round(avg + sd)} pts`)
-    : a.move3 >= 3 ? T('Viene remontando', 1, `de ${a.pos3}º a ${pos}º en las últimas semanas`)
-    : a.move3 <= -3 ? T('Va en picada', -1, `de ${a.pos3}º a ${pos}º en las últimas semanas`)
-    : T('Ni frío ni caliente', 0, `${fmt1(avg)} pts por semana, justo en el promedio`);
-  const mv = n.title === 'Viene remontando' || n.title === 'Va en picada' ? null
-    : a.move3 >= 3 ? ['viene remontando', 1] : a.move3 <= -3 ? ['va en picada', -1] : null;
-  const now = mv ? `${n.detail} · ${n.tone && n.tone !== mv[1] ? 'pero ' : ''}${mv[0]}` : n.detail;
-  return { season: [t.title, t.detail], now: [n.title, now] };
+  const T = wrT;
+  if(pos === 1) return [W >= 4 && leads / W >= 0.6 ? T('El dueño de la cima', 1, `líder ${leads} de ${W} semanas`) : T('El que manda', 1, 'líder de la liga')];
+  if(pos === N) return [T('El sotanero', -1, `último de ${N}`)];
+  const c = [];
+  if(leads >= 2) c.push(T('El rey destronado', -1, `fue líder ${leads} semanas, hoy ${pos}º`));
+  if(recent.filter(x=> x > N - 3).length >= 2) c.push(T('Peleando el sótano', -1, `en el fondo las últimas ${recent.length} semanas`));
+  if(pos <= 3) c.push(T('El perseguidor', 1, a.leaderGap ? `${pos}º, a ${a.leaderGap} pts del líder` : `${pos}º, empatado con el líder`));
+  if(worst - pos >= 8) c.push(T('El remontador', 1, `de ${worst}º a ${pos}º`));
+  if(pos - bestB >= 8) c.push(T('El que se desinfló', -1, `fue ${bestB}º, hoy ${pos}º`));
+  if(W >= 3 && share(x=> x <= 5) >= 0.7) c.push(T('El contendiente', 1, 'en el top 5 casi toda la temporada'));
+  if(pos <= 5) c.push(T('Colado al top 5', 1, sMin < pos ? `${pos}º, su mejor fue ${sMin}º` : `${pos}º, su mejor lugar del año`));
+  if(pos > 5 && pos <= 8 && a.gap5 <= 4) c.push(T('A tiro del top 5', 1, a.gap5 ? `a ${a.gap5} pts del 5º lugar` : 'empatado con el 5º lugar'));
+  if(W >= 4 && range <= 3) c.push(T('El inamovible', 0, `siempre entre ${sMin}º y ${sMax}º`));
+  if(W >= 3 && share(x=> x >= lo && x <= hi) >= 0.7) c.push(T('El medianón', 0, 'siempre a media tabla'));
+  if(W >= 4 && range >= N * 0.6) c.push(T('El elevador', 0, `ha estado de ${sMin}º a ${sMax}º`));
+  if(W >= 4 && share(x=> x <= 10) >= 0.7 && pos <= 10) c.push(T('Fijo en el top 10', 1, `en el top 10 ${Math.round(share(x=> x <= 10) * W)} de ${W} semanas`));
+  if(W >= 3 && share(x=> x <= N / 2) >= 0.7) c.push(T('Clase media alta', 1, 'casi siempre en la mitad de arriba'));
+  if(W >= 3 && share(x=> x > N / 2) >= 0.7) c.push(T('Vecino del sótano', -1, 'casi siempre en la mitad de abajo'));
+  if(pos === sMin && pos > 5) c.push(T('En su mejor momento', 1, `${pos}º, su mejor lugar del año`));
+  if(pos === sMax && pos < N - 2) c.push(T('En su peor momento', -1, `${pos}º, su peor lugar del año`));
+  c.push(T('En la pelea', 0, `${pos}º de ${N}`));
+  return c;
+}
+function wrNowCands(a, lavg, weeks){
+  const { pos, pts, avg, last3, sd, mvp, sal } = a, W = pts.length;
+  // Racha: sus ultimas 3 semanas contra el promedio de la liga en esas mismas semanas
+  const r3 = lavg.slice(-3), hot = last3 - sumOf(r3) / r3.length;
+  const wk = i=> weeks[i].key.replace('WK', '');
+  const T = wrT, c = [];
+  if(mvp.length >= 3) c.push(T('Imán de MVPs', 1, `${mvp.length} semanas como el mejor`));
+  if(sal.length >= 3) c.push(T('El salado oficial', -1, `${sal.length} semanas como el peor`));
+  if(hot >= 0.9) c.push(T('Viene encendido', 1, `${fmt1(last3)} pts en las últimas 3, +${fmt1(hot)} vs la liga`));
+  if(hot <= -0.9) c.push(T('En racha fría', -1, `${fmt1(last3)} pts en las últimas 3, ${fmt1(hot)} vs la liga`));
+  if(W >= 4 && a.above / W >= 0.65) c.push(T('Siempre arriba', 1, `arriba del promedio ${a.above} de ${W} semanas`));
+  if(W >= 4 && a.above / W <= 0.35) c.push(T('Siempre abajo', -1, `abajo del promedio ${W - a.above} de ${W} semanas`));
+  if(a.move3 >= 3) c.push(T('Viene remontando', 1, `de ${a.pos3}º a ${pos}º en las últimas semanas`));
+  if(a.move3 <= -3) c.push(T('Va en picada', -1, `de ${a.pos3}º a ${pos}º en las últimas semanas`));
+  if(sd >= 2.1) c.push(T('Montaña rusa', 0, `de ${Math.min(...pts)} a ${Math.max(...pts)} pts por semana`));
+  if(sd <= 1.8) c.push(T('Reloj suizo', 0, `casi siempre entre ${Math.round(avg - sd)} y ${Math.round(avg + sd)} pts`));
+  if(mvp.length && mvp.length < 3) c.push(T('Probó el MVP', 1, `mejor de la liga en la semana ${mvp.map(wk).join(' y ')}`));
+  if(sal.length && sal.length < 3) c.push(T('Probó lo salado', -1, `peor de la liga en la semana ${sal.map(wk).join(' y ')}`));
+  if(a.best - avg >= 3) c.push(T('Una semana de oro', 1, `${a.best} pts en la semana ${wk(a.bestWk)}`));
+  if(!mvp.length && !sal.length) c.push(T('Sin extremos', 0, 'nunca ha sido MVP ni salado'));
+  c.push(T('Ni frío ni caliente', 0, `${fmt1(avg)} pts por semana, justo en el promedio`));
+  return c;
+}
+/* Si viene subiendo o bajando y el apodo no lo dice ya, se agrega (con "pero" si contrasta) */
+function wrNowText(a, n){
+  if(n.title === 'Viene remontando' || n.title === 'Va en picada') return n.detail;
+  const mv = a.move3 >= 3 ? ['viene remontando', 1] : a.move3 <= -3 ? ['va en picada', -1] : null;
+  return mv ? `${n.detail} · ${n.tone && n.tone !== mv[1] ? 'pero ' : ''}${mv[0]}` : n.detail;
 }
 
-/* Apodo del Survivor, segun cuando perdio vidas y cuanto ha aguantado */
+/* Apodos del Survivor, segun cuando perdio vidas y cuanto ha aguantado */
 const svWk = k=> k.startsWith('WK') ? 'semana ' + k.slice(2) : WEEK_LABEL[k];
-function wrSvNick(svp, aliveCount){
+function wrSvCands(svp, aliveCount){
   const tl = playerTimeline(svp), start = svp.startingLives ?? state.startingLivesDefault;
-  let lives = start, won = 0, oneWeeks = 0, died = null, missedDeath = false, oneSince = null;
+  let lives = start, won = 0, oneWeeks = 0, died = null, missedDeath = false, oneSince = null, streak = 0;
   const losses = [];
   WEEKS.forEach(w=>{
     const st = weekStatus(svp, w.key, tl);
-    if(st === 'won'){ won++; if(lives === 1 && start >= 2) oneWeeks++; }
+    if(st === 'won'){ won++; streak++; if(lives === 1 && start >= 2) oneWeeks++; }
     if((st === 'lost' || st === 'missed') && lives > 0){
-      lives--; losses.push({ k: w.key, st });
+      streak = 0; lives--; losses.push({ k: w.key, st });
       if(lives === 1) oneSince = w.key;
       if(lives === 0){ died = w.key; missedDeath = st === 'missed'; }
     }
   });
   const missed = losses.filter(x=> x.st === 'missed').length;
   const lost = start - tl.lives;
-  const N = (t, tone, detail)=> ({ title: t, tone, detail });
+  const T = wrT;
   if(!tl.lives){
-    if(missedDeath) return N('El olvidadizo', -1, `se le pasó elegir en la ${svWk(died)}`);
-    return died && WEEK_INDEX[died] < 5 ? N('Pésimo sobreviviente', -1, `eliminado en la ${svWk(died)}`)
-      : N('El aguantador', 0, `aguantó hasta la ${svWk(died)}`);
+    if(missedDeath) return [T('El olvidadizo', -1, `se le pasó elegir en la ${svWk(died)}`)];
+    return [died && WEEK_INDEX[died] < 5 ? T('Pésimo sobreviviente', -1, `eliminado en la ${svWk(died)}`)
+      : T('El aguantador', 0, `aguantó hasta la ${svWk(died)}`)];
   }
-  if(aliveCount === 1) return N('El último en pie', 1, 'el único que sigue vivo');
-  if(lost === 0 && won) return N('Intocable', 1, `${won} semanas sin perder una vida`);
-  if(tl.lives === 1 && start >= 2 && oneWeeks >= 3) return N('El aferrado', 1, `${oneWeeks} semanas vivo con 1 vida`);
-  if(tl.lives === 1 && start >= 2) return N('En la cuerda floja', -1, `le queda 1 vida desde la ${svWk(oneSince)}`);
-  if(missed) return N('El olvidadizo', -1, `se le pasó elegir ${missed === 1 ? '1 vez' : missed + ' veces'}`);
-  if(losses.length && WEEK_INDEX[losses[0].k] < 2) return N('Pie izquierdo', 0, `perdió una vida en la ${svWk(losses[0].k)} y sigue vivo`);
-  if(lost === 1) return N('Casi perfecto', 1, 'solo ha perdido 1 vida');
-  return N('Sigue vivo', 0, `${won} semanas ganadas`);
+  if(aliveCount === 1) return [T('El último en pie', 1, 'el único que sigue vivo')];
+  const c = [];
+  if(lost === 0 && won) c.push(T('Intocable', 1, `${won} semanas sin perder una vida`));
+  if(tl.lives === 1 && start >= 2 && oneWeeks >= 3) c.push(T('El aferrado', 1, `${oneWeeks} semanas vivo con 1 vida`));
+  if(tl.lives === 1 && start >= 2) c.push(T('En la cuerda floja', -1, `le queda 1 vida desde la ${svWk(oneSince)}`));
+  if(missed) c.push(T('El olvidadizo', -1, `se le pasó elegir ${missed === 1 ? '1 vez' : missed + ' veces'}`));
+  if(losses.length && WEEK_INDEX[losses[0].k] < 2) c.push(T('Pie izquierdo', 0, `perdió una vida en la ${svWk(losses[0].k)} y sigue vivo`));
+  if(lost === 1) c.push(T('Casi perfecto', 1, 'solo ha perdido 1 vida'));
+  if(streak >= 3) c.push(T('Racha ganadora', 1, `${streak} semanas seguidas acertando`));
+  if(lost && streak >= 2) c.push(T('Ya se recuperó', 1, `${streak} aciertos desde su última vida perdida`));
+  c.push(T('Sigue vivo', 0, `${won} semanas ganadas, ${tl.lives} ${tl.lives === 1 ? 'vida' : 'vidas'}`));
+  return c;
+}
+
+/* Reparte los apodos: cada quien se queda con el mas fuerte que todavia no se haya usado
+   demasiado (tope por apodo), y si su combinacion foto 1 + foto 2 + Survivor ya la tiene
+   alguien mas, cambia uno de los tres por otro que le aplique. Se reparte en orden de la
+   tabla, asi que los de arriba eligen primero. */
+function wrDiversify(people){
+  const cats = ['season', 'now', 'sv'];
+  const cap = Math.max(2, Math.ceil(people.length / 7));
+  const used = { season: {}, now: {}, sv: {} }, combos = new Set();
+  people.forEach(a=>{
+    const c = a.cands, pick = {};
+    cats.forEach(k=>{ pick[k] = c[k] ? (c[k].find(t=> (used[k][t.title] || 0) < cap) || c[k][0]) : null; });
+    const key = ()=> cats.map(k=> pick[k] ? pick[k].title : '-').join('|');
+    if(combos.has(key())){
+      swap: for(const k of ['now', 'sv', 'season']){
+        for(const t of c[k] || []){
+          const prev = pick[k]; pick[k] = t;
+          if(!combos.has(key())) break swap;
+          pick[k] = prev;
+        }
+      }
+    }
+    combos.add(key());
+    cats.forEach(k=>{ if(pick[k]) used[k][pick[k].title] = (used[k][pick[k].title] || 0) + 1; });
+    a.persona = { season: [pick.season.title, pick.season.detail], now: [pick.now.title, wrNowText(a, pick.now)] };
+    if(a.sv) a.sv.nick = pick.sv;
+  });
 }
 
 function wrappedData(){
@@ -842,12 +895,17 @@ function wrappedData(){
       const tl = playerTimeline(svp);
       a.sv = { lives: tl.lives, start: svp.startingLives ?? state.startingLivesDefault,
         picks: WEEKS.filter(w=> svp.picks[w.key]).map(w=> ({ team: svp.picks[w.key], st: weekStatus(svp, w.key, tl) })),
-        nick: wrSvNick(svp, aliveCount) };
+        cands: wrSvCands(svp, aliveCount) };
     }
     return a;
   }).sort((x, y)=> x.pos - y.pos);
   const leaderTotal = Math.max(...people.map(a=> a.total));
-  people.forEach(a=>{ a.leaderGap = leaderTotal - a.total; a.persona = wrPersona(a, N, lavg); });
+  const fifth = people[Math.min(4, people.length - 1)].total;
+  people.forEach(a=>{
+    a.leaderGap = leaderTotal - a.total; a.gap5 = Math.max(0, fifth - a.total);
+    a.cands = { season: wrSeasonCands(a, N), now: wrNowCands(a, lavg, weeks), sv: a.sv ? a.sv.cands : null };
+  });
+  wrDiversify(people);
   return { weeks, W, N, lavg, lmax, lmin, leagueAvg, top: Math.max(2, Math.ceil(Math.max(...lmax) / 2) * 2), people,
     me: people.find(a=> a.isMe) || null, through: weeks[W - 1] };
 }
