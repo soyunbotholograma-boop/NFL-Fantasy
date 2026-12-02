@@ -759,15 +759,6 @@ function wrPersona(a, N){
     : last3 - avg >= 1.2 ? ['encendido', 1] : last3 - avg <= -1.2 ? ['en racha fría', -1]
     : sd >= 2.3 ? ['montaña rusa', 0] : sd <= 1.7 ? ['reloj suizo', 0] : null;
   if(pk) bits.push(pk);
-  // Survivor
-  if(a.sv){
-    const lost = a.sv.start - a.sv.lives, decided = a.sv.picks.some(x=> x.st === 'won' || x.st === 'lost');
-    const sv = !a.sv.lives ? ['fuera del Survivor', -1]
-      : decided && lost === 0 ? ['perfecto en Survivor', 1]
-      : lost === 1 && a.sv.start >= 2 ? ['casi perfecto en Survivor', 1]
-      : a.sv.lives === 1 && a.sv.start >= 2 ? ['Survivor con 1 vida', -1] : null;
-    if(sv) bits.push(sv);
-  }
   let pero = false;
   const txt = bits.map(([s, tone])=>{
     if(!pero && t.tone && tone && tone !== t.tone){ pero = true; return 'pero ' + s; }
@@ -775,6 +766,39 @@ function wrPersona(a, N){
   });
   if(txt.length < 2) txt.unshift(t.detail);
   return [t.title, txt.join(' · ')];
+}
+
+/* Apodo del Survivor, segun cuando perdio vidas y cuanto ha aguantado */
+const svWk = k=> k.startsWith('WK') ? 'semana ' + k.slice(2) : WEEK_LABEL[k];
+function wrSvNick(svp, aliveCount){
+  const tl = playerTimeline(svp), start = svp.startingLives ?? state.startingLivesDefault;
+  let lives = start, won = 0, oneWeeks = 0, died = null, missedDeath = false, oneSince = null;
+  const losses = [];
+  WEEKS.forEach(w=>{
+    const st = weekStatus(svp, w.key, tl);
+    if(st === 'won'){ won++; if(lives === 1 && start >= 2) oneWeeks++; }
+    if((st === 'lost' || st === 'missed') && lives > 0){
+      lives--; losses.push({ k: w.key, st });
+      if(lives === 1) oneSince = w.key;
+      if(lives === 0){ died = w.key; missedDeath = st === 'missed'; }
+    }
+  });
+  const missed = losses.filter(x=> x.st === 'missed').length;
+  const lost = start - tl.lives;
+  const N = (t, tone, detail)=> ({ title: t, tone, detail });
+  if(!tl.lives){
+    if(missedDeath) return N('El olvidadizo', -1, `se le pasó elegir en la ${svWk(died)}`);
+    return died && WEEK_INDEX[died] < 5 ? N('Pésimo sobreviviente', -1, `eliminado en la ${svWk(died)}`)
+      : N('El aguantador', 0, `aguantó hasta la ${svWk(died)}`);
+  }
+  if(aliveCount === 1) return N('El último en pie', 1, 'el único que sigue vivo');
+  if(lost === 0 && won) return N('Intocable', 1, `${won} semanas sin perder una vida`);
+  if(tl.lives === 1 && start >= 2 && oneWeeks >= 3) return N('El aferrado', 1, `${oneWeeks} semanas vivo con 1 vida`);
+  if(tl.lives === 1 && start >= 2) return N('En la cuerda floja', -1, `le queda 1 vida desde la ${svWk(oneSince)}`);
+  if(missed) return N('El olvidadizo', -1, `se le pasó elegir ${missed === 1 ? '1 vez' : missed + ' veces'}`);
+  if(losses.length && WEEK_INDEX[losses[0].k] < 2) return N('Pie izquierdo', 0, `perdió una vida en la ${svWk(losses[0].k)} y sigue vivo`);
+  if(lost === 1) return N('Casi perfecto', 1, 'solo ha perdido 1 vida');
+  return N('Sigue vivo', 0, `${won} semanas ganadas`);
 }
 
 function wrappedData(){
@@ -791,6 +815,7 @@ function wrappedData(){
   const lmin = weeks.map(w=> Math.min(...players.map(p=> ptsOf(p, w))));
   const leagueAvg = sumOf(lavg) / W;
   const mine = myPickemPlayer();
+  const aliveCount = state.players.filter(x=> currentLives(me && x.id === me.id ? me : x) > 0).length;
 
   const people = players.map(p=>{
     const pts = weeks.map(w=> ptsOf(p, w));
@@ -814,7 +839,8 @@ function wrappedData(){
     if(svp){
       const tl = playerTimeline(svp);
       a.sv = { lives: tl.lives, start: svp.startingLives ?? state.startingLivesDefault,
-        picks: WEEKS.filter(w=> svp.picks[w.key]).map(w=> ({ team: svp.picks[w.key], st: weekStatus(svp, w.key, tl) })) };
+        picks: WEEKS.filter(w=> svp.picks[w.key]).map(w=> ({ team: svp.picks[w.key], st: weekStatus(svp, w.key, tl) })),
+        nick: wrSvNick(svp, aliveCount) };
     }
     return a;
   }).sort((x, y)=> x.pos - y.pos);
@@ -908,7 +934,9 @@ function wrRecent(d, a){
 }
 function wrSurvivor(a){
   if(!a.sv) return `<div class="wr-sv"><span class="txt">Survivor · <b>no juega</b></span></div>`;
-  return `<div class="wr-sv"><span class="txt">Survivor · <b>${a.sv.lives ? a.sv.lives + (a.sv.lives === 1 ? ' vida' : ' vidas') : 'Eliminado'}</b></span>${wrPips(a.sv)}
+  const n = a.sv.nick;
+  return `<h3><span>Survivor · <em class="wr-svnick ${n.tone > 0 ? 'good' : n.tone < 0 ? 'bad' : ''}">${escapeHtml(n.title)}</em></span><small>${escapeHtml(n.detail)}</small></h3>
+  <div class="wr-sv">${wrPips(a.sv)}<span class="txt"><b>${a.sv.lives ? a.sv.lives + (a.sv.lives === 1 ? ' vida' : ' vidas') : 'Eliminado'}</b></span>
     <span class="picks">${a.sv.picks.map(x=> `<span class="${x.st}">${escapeHtml(x.team)}</span>`).join('')}</span></div>`;
 }
 /* Logo del equipo de la persona; sin logo, sus iniciales */
@@ -939,7 +967,7 @@ function wrMine2(d, a){
     ${wrHead(a)}
     <div class="wr-blk"><h3><span>Tus semanas</span><small>MVP · salado · arriba del promedio</small></h3>${wrStrip(d, a, true)}</div>
     ${wrAwards(d, a)}
-    <div class="wr-blk"><h3><span>Tu posición</span><small>semana a semana</small></h3>${wrPosLine(d, a, 74)}</div>
+    <div class="wr-blk"><h3><span>Tu posición</span><small>semana a semana</small></h3>${wrPosLine(d, a, 66)}</div>
     <div class="wr-blk"><h3><span>Lo reciente</span></h3>${wrRecent(d, a)}</div>
     <div class="wr-blk">${wrSurvivor(a)}</div>
     ${wrFoot('2 / 2')}`);
