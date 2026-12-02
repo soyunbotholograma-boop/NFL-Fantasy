@@ -721,12 +721,14 @@ function renderDashboard(){
 const WR = { up: '#7f8cff', low: '#3b4196', gold: '#f2d24b', bad: '#ef4a63', grid: 'rgba(180,190,255,0.16)', ax: 'rgba(233,233,237,0.55)', avg: '#f4f5fb', ink: '#0a0d24' };
 const sumOf = a=> a.reduce((x, y)=> x + y, 0);
 
-/* Apodo de la persona: un titulo por su posicion y, debajo, hasta 3 detalles que se combinan
-   (como va su posicion reciente, sus puntos y su Survivor). Tono: +1 bueno, -1 malo, 0 neutro;
-   si un detalle va contra el tono del titulo se le antepone "pero". */
-function wrPersona(a, N){
+/* Apodos de la persona: season (foto 1) por su posicion en la tabla; now (foto 2) por sus
+   puntos, con su tendencia reciente. Tono: +1 bueno, -1 malo, 0 neutro; si la tendencia va
+   contra el tono del apodo se le antepone "pero". El Survivor tiene el suyo (wrSvNick). */
+function wrPersona(a, N, lavg){
   const { posr, pos, pts, avg, last3, sd, mvp, sal } = a, W = posr.length;
   const share = f=> posr.filter(f).length / W;
+  // Racha: sus ultimas 3 semanas contra el promedio de la liga en esas mismas semanas
+  const r3 = lavg.slice(-3), hot = last3 - sumOf(r3) / r3.length;
   const recent = posr.slice(-3);
   // Las primeras 2 semanas casi todos empatan: para lideratos, subidas y caidas no cuentan
   const s = W >= 6 ? posr.slice(2) : posr, before = s.slice(0, -1);
@@ -739,33 +741,33 @@ function wrPersona(a, N){
     : pos === N ? T('El sotanero', -1, `último de ${N}`)
     : leads >= 2 ? T('El rey destronado', -1, `fue líder ${leads} semanas, hoy ${pos}º`)
     : recent.filter(x=> x > N - 3).length >= 2 ? T('Peleando el sótano', -1, `en el fondo las últimas ${recent.length} semanas`)
-    : pos <= 3 ? T('El perseguidor', 1, `${pos}º, a ${a.leaderGap} pts del líder`)
+    : pos <= 3 ? T('El perseguidor', 1, a.leaderGap ? `${pos}º, a ${a.leaderGap} pts del líder` : `${pos}º, empatado con el líder`)
     : worst - pos >= 8 ? T('El remontador', 1, `de ${worst}º a ${pos}º`)
     : pos - bestB >= 8 ? T('El que se desinfló', -1, `fue ${bestB}º, hoy ${pos}º`)
     : W >= 3 && share(x=> x <= 5) >= 0.7 ? T('El contendiente', 1, `en el top 5 casi toda la temporada`)
-    : pos <= 5 ? T('Colado al top 5', 1, `${pos}º, su mejor fue ${Math.min(...s)}º`)
+    : pos <= 5 ? T('Colado al top 5', 1, Math.min(...s) < pos ? `${pos}º, su mejor fue ${Math.min(...s)}º` : `${pos}º, su mejor lugar del año`)
     : W >= 4 && range <= 3 ? T('El inamovible', 0, `siempre entre ${Math.min(...s)}º y ${Math.max(...s)}º`)
     : W >= 3 && share(x=> x >= lo && x <= hi) >= 0.7 ? T('El medianón', 0, `siempre a media tabla`)
     : W >= 4 && range >= N * 0.6 ? T('El elevador', 0, `ha estado de ${Math.min(...s)}º a ${Math.max(...s)}º`)
     : W >= 3 && share(x=> x > N / 2) >= 0.7 ? T('Vecino del sótano', -1, `casi siempre en la mitad de abajo`)
     : T('En la pelea', 0, `${pos}º de ${N}`);
 
-  const bits = [];
-  // Posicion reciente (sin repetir lo que ya dice el titulo)
-  if(a.move3 >= 3 && t.title !== 'El remontador') bits.push(['viene remontando', 1]);
-  else if(a.move3 <= -3 && t.title !== 'El que se desinfló') bits.push(['va en picada', -1]);
-  // Puntos
-  const pk = mvp.length >= 3 ? ['imán de MVPs', 1] : sal.length >= 3 ? ['salado oficial', -1]
-    : last3 - avg >= 1.2 ? ['encendido', 1] : last3 - avg <= -1.2 ? ['en racha fría', -1]
-    : sd >= 2.3 ? ['montaña rusa', 0] : sd <= 1.7 ? ['reloj suizo', 0] : null;
-  if(pk) bits.push(pk);
-  let pero = false;
-  const txt = bits.map(([s, tone])=>{
-    if(!pero && t.tone && tone && tone !== t.tone){ pero = true; return 'pero ' + s; }
-    return s;
-  });
-  if(txt.length < 2) txt.unshift(t.detail);
-  return [t.title, txt.join(' · ')];
+  // Foto 2 ("Cómo vas"): apodo por sus puntos y, si se esta moviendo, hacia donde va
+  const n = mvp.length >= 3 ? T('Imán de MVPs', 1, `${mvp.length} semanas como el mejor`)
+    : sal.length >= 3 ? T('El salado oficial', -1, `${sal.length} semanas como el peor`)
+    : hot >= 0.9 ? T('Viene encendido', 1, `${fmt1(last3)} pts en las últimas 3, +${fmt1(hot)} vs la liga`)
+    : hot <= -0.9 ? T('En racha fría', -1, `${fmt1(last3)} pts en las últimas 3, ${fmt1(hot)} vs la liga`)
+    : W >= 4 && a.above / W >= 0.65 ? T('Siempre arriba', 1, `arriba del promedio ${a.above} de ${W} semanas`)
+    : W >= 4 && a.above / W <= 0.35 ? T('Siempre abajo', -1, `abajo del promedio ${W - a.above} de ${W} semanas`)
+    : sd >= 2.1 ? T('Montaña rusa', 0, `de ${Math.min(...pts)} a ${Math.max(...pts)} pts por semana`)
+    : sd <= 1.8 ? T('Reloj suizo', 0, `casi siempre entre ${Math.round(avg - sd)} y ${Math.round(avg + sd)} pts`)
+    : a.move3 >= 3 ? T('Viene remontando', 1, `de ${a.pos3}º a ${pos}º en las últimas semanas`)
+    : a.move3 <= -3 ? T('Va en picada', -1, `de ${a.pos3}º a ${pos}º en las últimas semanas`)
+    : T('Ni frío ni caliente', 0, `${fmt1(avg)} pts por semana, justo en el promedio`);
+  const mv = n.title === 'Viene remontando' || n.title === 'Va en picada' ? null
+    : a.move3 >= 3 ? ['viene remontando', 1] : a.move3 <= -3 ? ['va en picada', -1] : null;
+  const now = mv ? `${n.detail} · ${n.tone && n.tone !== mv[1] ? 'pero ' : ''}${mv[0]}` : n.detail;
+  return { season: [t.title, t.detail], now: [n.title, now] };
 }
 
 /* Apodo del Survivor, segun cuando perdio vidas y cuanto ha aguantado */
@@ -845,7 +847,7 @@ function wrappedData(){
     return a;
   }).sort((x, y)=> x.pos - y.pos);
   const leaderTotal = Math.max(...people.map(a=> a.total));
-  people.forEach(a=>{ a.leaderGap = leaderTotal - a.total; a.persona = wrPersona(a, N); });
+  people.forEach(a=>{ a.leaderGap = leaderTotal - a.total; a.persona = wrPersona(a, N, lavg); });
   return { weeks, W, N, lavg, lmax, lmin, leagueAvg, top: Math.max(2, Math.ceil(Math.max(...lmax) / 2) * 2), people,
     me: people.find(a=> a.isMe) || null, through: weeks[W - 1] };
 }
@@ -945,9 +947,11 @@ function wrLogo(a, cls){
   const ini = a.name.split(/\s+/).map(w=> w[0]).join('').slice(0, 2).toUpperCase();
   return `<div class="wr-logo ${cls || ''}${logo ? '' : ' empty'}">${logo ? `<img src="${escapeHtml(logo)}" alt="">` : escapeHtml(ini)}</div>`;
 }
-function wrHead(a){
+/* Mismo encabezado en las 2 fotos; cambia el apodo: foto 1 por su posicion, foto 2 por sus puntos */
+function wrHead(a, which){
+  const p = a.persona[which || 'season'];
   return `<div class="wr-who">${wrLogo(a)}<div class="wr-who-txt"><div class="wr-name${a.name.length > 12 ? ' sm' : ''}">${escapeHtml(a.name)}</div>
-    <div class="wr-persona">${escapeHtml(a.persona[0])}<small>${escapeHtml(a.persona[1])}</small></div></div></div>`;
+    <div class="wr-persona">${escapeHtml(p[0])}<small>${escapeHtml(p[1])}</small></div></div></div>`;
 }
 
 /* ---- las 4 fotos ---- */
@@ -964,7 +968,7 @@ function wrMine1(d, a){
 function wrMine2(d, a){
   return wrShell(d, 'post', `
     <div class="wr-kicker"><span>Mi resumen</span><b>2 / 2 · Cómo vas</b></div>
-    ${wrHead(a)}
+    ${wrHead(a, 'now')}
     <div class="wr-blk"><h3><span>Tus semanas</span><small>MVP · salado · arriba del promedio</small></h3>${wrStrip(d, a, true)}</div>
     ${wrAwards(d, a)}
     <div class="wr-blk"><h3><span>Tu posición</span><small>semana a semana</small></h3>${wrPosLine(d, a, 66)}</div>
