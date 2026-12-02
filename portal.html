@@ -721,6 +721,62 @@ function renderDashboard(){
 const WR = { up: '#7f8cff', low: '#3b4196', gold: '#f2d24b', bad: '#ef4a63', grid: 'rgba(180,190,255,0.16)', ax: 'rgba(233,233,237,0.55)', avg: '#f4f5fb', ink: '#0a0d24' };
 const sumOf = a=> a.reduce((x, y)=> x + y, 0);
 
+/* Apodo de la persona: un titulo por su posicion y, debajo, hasta 3 detalles que se combinan
+   (como va su posicion reciente, sus puntos y su Survivor). Tono: +1 bueno, -1 malo, 0 neutro;
+   si un detalle va contra el tono del titulo se le antepone "pero". */
+function wrPersona(a, N){
+  const { posr, pos, pts, avg, last3, sd, mvp, sal } = a, W = posr.length;
+  const share = f=> posr.filter(f).length / W;
+  const recent = posr.slice(-3);
+  // Las primeras 2 semanas casi todos empatan: para lideratos, subidas y caidas no cuentan
+  const s = W >= 6 ? posr.slice(2) : posr, before = s.slice(0, -1);
+  const leads = s.filter(x=> x === 1).length;
+  const worst = before.length ? Math.max(...before) : pos, bestB = before.length ? Math.min(...before) : pos;
+  const lo = Math.ceil(N * 0.3), hi = Math.floor(N * 0.7) + 1;
+  const range = Math.max(...s) - Math.min(...s);
+  const T = (title, tone, detail)=> ({ title, tone, detail });
+  const t = pos === 1 ? (W >= 4 && leads / W >= 0.6 ? T('El dueño de la cima', 1, `líder ${leads} de ${W} semanas`) : T('El que manda', 1, 'líder de la liga'))
+    : pos === N ? T('El sotanero', -1, `último de ${N}`)
+    : leads >= 2 ? T('El rey destronado', -1, `fue líder ${leads} semanas, hoy ${pos}º`)
+    : recent.filter(x=> x > N - 3).length >= 2 ? T('Peleando el sótano', -1, `en el fondo las últimas ${recent.length} semanas`)
+    : pos <= 3 ? T('El perseguidor', 1, `${pos}º, a ${a.leaderGap} pts del líder`)
+    : worst - pos >= 8 ? T('El remontador', 1, `de ${worst}º a ${pos}º`)
+    : pos - bestB >= 8 ? T('El que se desinfló', -1, `fue ${bestB}º, hoy ${pos}º`)
+    : W >= 3 && share(x=> x <= 5) >= 0.7 ? T('El contendiente', 1, `en el top 5 casi toda la temporada`)
+    : pos <= 5 ? T('Colado al top 5', 1, `${pos}º, su mejor fue ${Math.min(...s)}º`)
+    : W >= 4 && range <= 3 ? T('El inamovible', 0, `siempre entre ${Math.min(...s)}º y ${Math.max(...s)}º`)
+    : W >= 3 && share(x=> x >= lo && x <= hi) >= 0.7 ? T('El medianón', 0, `siempre a media tabla`)
+    : W >= 4 && range >= N * 0.6 ? T('El elevador', 0, `ha estado de ${Math.min(...s)}º a ${Math.max(...s)}º`)
+    : W >= 3 && share(x=> x > N / 2) >= 0.7 ? T('Vecino del sótano', -1, `casi siempre en la mitad de abajo`)
+    : T('En la pelea', 0, `${pos}º de ${N}`);
+
+  const bits = [];
+  // Posicion reciente (sin repetir lo que ya dice el titulo)
+  if(a.move3 >= 3 && t.title !== 'El remontador') bits.push(['viene remontando', 1]);
+  else if(a.move3 <= -3 && t.title !== 'El que se desinfló') bits.push(['va en picada', -1]);
+  // Puntos
+  const pk = mvp.length >= 3 ? ['imán de MVPs', 1] : sal.length >= 3 ? ['salado oficial', -1]
+    : last3 - avg >= 1.2 ? ['encendido', 1] : last3 - avg <= -1.2 ? ['en racha fría', -1]
+    : sd >= 2.3 ? ['montaña rusa', 0] : sd <= 1.7 ? ['reloj suizo', 0] : null;
+  if(pk) bits.push(pk);
+  // Survivor
+  if(a.sv){
+    const lost = a.sv.start - a.sv.lives, decided = a.sv.picks.some(x=> x.st === 'won' || x.st === 'lost');
+    const sv = !a.sv.lives ? ['fuera del Survivor', -1]
+      : decided && lost === 0 ? ['perfecto en Survivor', 1]
+      : lost === 1 && a.sv.start >= 2 ? ['casi perfecto en Survivor', 1]
+      : a.sv.lives === 1 && a.sv.start >= 2 ? ['Survivor con 1 vida', -1] : null;
+    if(sv) bits.push(sv);
+  }
+  let pero = false;
+  const txt = bits.map(([s, tone])=>{
+    if(!pero && t.tone && tone && tone !== t.tone){ pero = true; return 'pero ' + s; }
+    return s;
+  });
+  if(txt.length < 2) txt.unshift(t.detail);
+  return [t.title, txt.join(' · ')];
+}
+
 function wrappedData(){
   const pk = pub && pub.snapshot.pickem;
   if(!pk) return null;
@@ -753,15 +809,6 @@ function wrappedData(){
       peak: Math.min(...posr), low: Math.max(...posr), pos3: posr[Math.max(0, W - 4)],
       climb: worstBefore - pos, drop: pos - bestBefore, worstBefore, bestBefore };
     a.move3 = a.pos3 - pos;
-    a.persona = pos === 1 ? ['El que manda', 'líder de la liga']
-      : a.climb >= 8 ? ['El remontador', `de ${worstBefore}º a ${pos}º`]
-      : a.drop >= 8 ? ['El que se desinfló', `fue ${bestBefore}º, hoy ${pos}º`]
-      : mvp.length >= 3 ? ['Imán de MVPs', `${mvp.length} semanas como el mejor`]
-      : sal.length >= 3 ? ['El salado oficial', `${sal.length} semanas como el peor`]
-      : sd >= 2.3 ? ['Montaña rusa', `de ${Math.min(...pts)} a ${best} pts por semana`]
-      : sd <= 1.7 ? ['Reloj suizo', `casi siempre entre ${Math.round(avg - sd)} y ${Math.round(avg + sd)} pts`]
-      : last3 - avg >= 1.2 ? ['Viene encendido', `${fmt1(last3)} pts en las últimas 3`]
-      : ['En la pelea', `promedio de ${fmt1(avg)} pts`];
     // Survivor: el mismo jugador (por id o por nombre); el mio con mis picks en vivo
     const svp = a.isMe && me ? me : state.players.find(x=> x.id === p.id || normName(x.name) === normName(p.name));
     if(svp){
@@ -771,6 +818,8 @@ function wrappedData(){
     }
     return a;
   }).sort((x, y)=> x.pos - y.pos);
+  const leaderTotal = Math.max(...people.map(a=> a.total));
+  people.forEach(a=>{ a.leaderGap = leaderTotal - a.total; a.persona = wrPersona(a, N); });
   return { weeks, W, N, lavg, lmax, lmin, leagueAvg, top: Math.max(2, Math.ceil(Math.max(...lmax) / 2) * 2), people,
     me: people.find(a=> a.isMe) || null, through: weeks[W - 1] };
 }

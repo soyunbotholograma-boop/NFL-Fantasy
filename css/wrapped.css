@@ -67,10 +67,12 @@
 .wr-logo.empty{ background:linear-gradient(200deg, #2b3ef5 0%, #6b4bd6 100%); border:0; font-family:'Anton', sans-serif; font-size:30px; color:#fff; }
 .wr-logo.sm{ width:52px; height:52px; border-radius:10px; padding:4px; }
 .wr-logo.sm.empty{ font-size:21px; }
-.wr-name{ font-family:'Anton', sans-serif; font-size:46px; line-height:1; letter-spacing:.5px; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.wr-name.sm{ font-size:38px; }
-.wr-persona{ margin-top:2px; font-size:13px; font-weight:600; letter-spacing:1.2px; text-transform:uppercase; color:var(--gold); }
-.wr-persona small{ color:var(--dim); font-weight:400; letter-spacing:.3px; text-transform:none; margin-left:6px; font-size:12.5px; }
+.wr-name{ font-family:'Anton', sans-serif; font-size:40px; line-height:1; letter-spacing:.5px; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wr-name.sm{ font-size:34px; }
+/* Titulo (por posicion) en dorado y, abajo, los detalles combinados */
+.wr-persona{ margin-top:3px; font-size:13px; line-height:16px; font-weight:600; letter-spacing:1.2px; text-transform:uppercase; color:var(--gold); }
+.wr-persona small{ display:block; color:var(--dim); font-weight:400; letter-spacing:.2px; text-transform:none; font-size:12.5px; line-height:16px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
 .wr-big{ display:flex; align-items:flex-end; gap:16px; }
 .wr-big .rank{ font-family:'Anton', sans-serif; font-size:84px; line-height:.86; color:var(--gold); }
